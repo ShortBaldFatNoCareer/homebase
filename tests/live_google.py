@@ -1,6 +1,6 @@
 """The sync against the real Google: python -m tests.live_google, with GOOGLE_SERVICE_ACCOUNT set.
 
-The robot makes a calendar of its own for this and deletes it at the end, so nobody's calendar is touched. Prints step names only: the log is public.
+The robot makes a calendar of its own for this and deletes it at the end, so nobody's calendar is touched. Prints step names and where a step failed. Google's own words and the robot's address stay out, because the log is public.
 """
 import asyncio
 import os
@@ -115,13 +115,14 @@ async def main() -> int:
             pair = Pair(client)
             try:
                 await step(pair)
+                for item in await client.events():
+                    if "recurringEventId" not in item:
+                        await client.delete(item["id"])
                 print(f"PASS {step.__name__}", flush=True)
-            except Exception:
+            except Exception as error:
                 failed += 1
-                print(f"FAIL {step.__name__}\n{traceback.format_exc(limit=-6)}", flush=True)
-            for item in await client.events():
-                if "recurringEventId" not in item:
-                    await client.delete(item["id"])
+                why = str(error) if isinstance(error, AssertionError) else ""
+                print(f"FAIL {step.__name__}: {type(error).__name__} {why}\n{''.join(traceback.format_tb(error.__traceback__, -6))}", flush=True)
     finally:
         if calendar and "id" in calendar:
             await client._request("DELETE", f"{API}/calendars/{calendar['id']}", headers=headers)

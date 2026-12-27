@@ -73,8 +73,10 @@ def edit(conn, event_id: int, today: date, *, title: str | None = None, day: dat
             new["title"] = _title(title)
         if at is not None:
             new["time"] = _time(at)
-            if bool(new["time"]) != bool(old["time"]):
-                new["days"] = 1
+            if new["time"] and not old["time"] and old["days"] > 1:  # it still ends on the same day
+                new["minutes"], new["days"] = (old["days"] - 1) * 1440 + 60, 1
+            elif old["time"] and not new["time"]:
+                new["days"] = _span(old)
         if location is not None:
             new["location"] = location.strip()[:100]
         if day and not rule and old["rule"].startswith("rrule:"):
@@ -92,7 +94,7 @@ def edit(conn, event_id: int, today: date, *, title: str | None = None, day: dat
         if done:
             if any(new[key] != old[key] for key in ("date", "time", "rule")):
                 new["skips"] = ""  # they belonged to the old times
-            conn.execute("UPDATE events SET title=:title, date=:date, time=:time, days=:days, location=:location, rule=:rule, skips=:skips "
+            conn.execute("UPDATE events SET title=:title, date=:date, time=:time, minutes=:minutes, days=:days, location=:location, rule=:rule, skips=:skips "
                          "WHERE id=:id", new)
             drop_copy(conn, event_id)
     return old, done
@@ -206,8 +208,12 @@ def ahead(conn, day: date) -> list[tuple]:
 
 def on_day(conn, day: date) -> list:
     """All-day events first, then by time. On its later days, something that lasts for days is an all-day event."""
-    found = [(next_day(row, day), row) for row in active(conn)]
-    rows = [row if start == day else {**row, "time": None} for start, row in found if start and start <= day]
+    rows = []
+    for row in active(conn):
+        if _next_start(row, day) == day:
+            rows.append(row)
+        elif (start := next_day(row, day)) and start < day:
+            rows.append({**row, "time": None})
     return sorted(rows, key=lambda r: (r["time"] or "", r["title"]))
 
 

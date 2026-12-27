@@ -332,6 +332,20 @@ def test_things_google_can_do_that_we_could_not(conn, sync):
     sync(scenario)
 
 
+def test_a_long_address_from_google_stays_whole_there(conn, sync):
+    async def scenario(fake, cog, told):
+        place = "x" * 99 + " and more"
+        google_id = fake.add("Class", timed("2027-01-14", "18:00"), location=place)
+        await settle(fake, cog)
+        row = ours(conn)["Class"]
+        assert events.edit(conn, row["id"], TODAY, location=row["location"].strip())[1] == []
+        events.edit(conn, row["id"], TODAY, title="Dance class")
+        await settle(fake, cog)
+        assert fake.events[google_id]["location"] == place
+
+    sync(scenario)
+
+
 def test_a_moved_series_of_ours_forgets_its_left_out_days(conn, sync):
     async def scenario(fake, cog, told):
         event_id = add(conn, "Yoga", rule="weekly:wed", at="6pm")
@@ -364,7 +378,7 @@ def test_our_rules_survive_the_trip_to_google(rule):
     ("FREQ=MONTHLY", TODAY, "monthly:13"), ("FREQ=YEARLY", TODAY, "yearly:01-13"),
     ("FREQ=MONTHLY", date(2027, 1, 31), "rrule:FREQ=MONTHLY"),  # Google leaves out February, and our monthly:31 doesn't
     ("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE", TODAY, "rrule:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"),
-    ("FREQ=YEARLY;BYMONTH=1,7", TODAY, "rrule:FREQ=YEARLY;BYMONTH=1,7"), ("FREQ=DAILY;COUNT=3", TODAY, "rrule:FREQ=DAILY;COUNT=3")])
+    ("FREQ=YEARLY;BYMONTHDAY=5", date(2027, 1, 5), "rrule:FREQ=YEARLY;BYMONTHDAY=5"), ("FREQ=YEARLY;BYMONTH=1,7", TODAY, "rrule:FREQ=YEARLY;BYMONTH=1,7"), ("FREQ=DAILY;COUNT=3", TODAY, "rrule:FREQ=DAILY;COUNT=3")])
 def test_googles_rules_become_ours_only_when_they_mean_the_same(text, start, rule):
     assert recur.from_rrule(text, start) == rule
     assert len(recur.describe(rule)) <= 60  # Discord's limit for the box in the form

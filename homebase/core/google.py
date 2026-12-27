@@ -128,8 +128,8 @@ def read(item: dict, tz: tzinfo) -> Item:
                 length = max(1, round((datetime.fromisoformat(item["end"]["dateTime"])
                                        - datetime.fromisoformat(item["start"]["dateTime"])).total_seconds() / 60))
             rule, skips = _repeat(item, day, at, tz)
-            said = {"title": (item.get("summary") or "").strip()[:100] or "(No title)",
-                    "location": (item.get("location") or "").strip()[:100], "when": [day.isoformat(), at, length, rule]}
+            said = {"title": (item.get("summary") or "").strip()[:100].strip() or "(No title)",
+                    "location": (item.get("location") or "").strip()[:100].strip(), "when": [day.isoformat(), at, length, rule]}
     except (KeyError, ValueError):  # ZoneInfo's error for an unknown zone is a KeyError
         pass
     return Item(item["id"], item.get("etag", ""), item.get("updated", ""), "recurringEventId" in item, said, frozenset(skips))

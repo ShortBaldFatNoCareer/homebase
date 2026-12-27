@@ -121,7 +121,8 @@ Wilson signs in as a robot with its own address. It sees only the calendar you s
 2. In its settings, under **Shared with**, add the robot's address with **Make changes and see event details**. Add your partner the same way.
 3. Further down, under **Integrate calendar**, copy the **Calendar ID**.
 
-**3. Tell Wilson.** Add two [secrets in GitHub](../../settings/secrets/actions) and run the **deploy** workflow. On your own server they go in `.env`.
+**3. Tell Wilson.** Add two [secrets in GitHub](../../settings/secrets/actions) and run the **deploy** workflow. On your own server they go in `.env`, where the file has to be on one line:
+`python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]))))" key.json` prints it that way.
 
 | Secret | Value |
 |---|---|

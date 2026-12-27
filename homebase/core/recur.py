@@ -122,7 +122,7 @@ def next_on(rule: str, start: date, day: date) -> date | None:
     return on_or_after(rule, day)
 
 
-@lru_cache(256)
+@lru_cache(1024)
 def _series(rrule: str, start: date):
     return rrulestr(rrule, dtstart=datetime.combine(start, time()), cache=True)
 
@@ -216,7 +216,7 @@ def from_rrule(text: str, start: date) -> str:
             ours = dict(part.split("=") for part in to_rrule(parse(rule)).split(";")[1:])
         except UserError:
             ours = {}
-        if rest == ours or ("BYSETPOS" not in ours and rest.items() <= ours.items()):
+        if rest == ours or (not rest and "BYSETPOS" not in ours):
             return parse(rule)
     if next_on(f"rrule:{text}", start, start + timedelta(days=1)) is None and "COUNT" not in said and "UNTIL" not in said:
         raise ValueError("never happens again")

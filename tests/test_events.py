@@ -134,6 +134,23 @@ def test_a_series_moves_only_to_a_day_it_can_fall_on(conn, rule, fits, not_fits)
     assert events.get(conn, event_id)["date"] == not_fits.isoformat()
 
 
+def test_a_trip_keeps_its_last_day_when_its_time_changes(conn):
+    event_id = add(conn, "Trip")
+    conn.execute("UPDATE events SET date='2027-01-11', days=5")
+    _, done = events.edit(conn, event_id, TODAY, at="7pm")
+    assert done == ["Mon Jan 11, all day until Fri Jan 15 → Mon Jan 11, 7:00 PM until Fri Jan 15"]
+    events.edit(conn, event_id, TODAY, at="")
+    row = events.get(conn, event_id)
+    assert row["days"] == 5 and [d.day for d, _ in events.upcoming(conn, TODAY, 5)] == [13, 14, 15]
+
+
+def test_a_week_that_ends_as_the_next_one_starts_is_still_reminded_of(conn):
+    add(conn, "On call", date(2027, 1, 18), at="9am", rule="weekly:mon", minutes=1440)
+    conn.execute("UPDATE events SET minutes=7*1440")
+    (row, day), = events.due_reminders(conn, datetime(2027, 1, 25, 8, 30, tzinfo=TZ))
+    assert row["time"] == "09:00" and day == date(2027, 1, 25)
+
+
 def test_reminder_across_midnight(conn):
     add(conn, day=TODAY + timedelta(days=1), at="0:30")
     assert len(events.due_reminders(conn, datetime(2027, 1, 13, 23, 45, tzinfo=TZ))) == 1
