@@ -43,11 +43,13 @@ class LiveDiscord(FakeDiscord):
         return self.picture
 
     async def request(self, route, *, form=None, **kwargs):
-        """Call Discord with stand-in button ids. The running bot shares this account, so it must not know these buttons."""
+        """Call Discord silently, with stand-in button ids. The running bot shares this account, so it must not know these buttons."""
         body = json.loads(form[0]["value"]) if form else kwargs.get("json")
-        if body and body.get("components"):
+        if body and (route.method, route.path) == ("POST", "/channels/{channel_id}/messages"):
+            body = {**body, "flags": body.get("flags", 0) | 4096}  # silent: the owner sees these rooms too
+        if body:
             body = copy.deepcopy(body)
-            for item in (i for row in body["components"] for i in row["components"]):
+            for item in (i for row in body.get("components") or [] for i in row["components"]):
                 stand_in = f"live-test:{len(self.ids_sent)}"
                 self.ids_sent[stand_in], item["custom_id"] = item["custom_id"], stand_in
             if form:
@@ -144,7 +146,9 @@ class LiveDiscord(FakeDiscord):
         if kind == 2:
             sub = data["options"][0] if data["options"] and data["options"][0]["type"] == 1 else None
             self.used.add(data["name"] + (f" {sub['name']}" if sub else ""))
-        return await super()._send(kind, uid, data, channel=channel, **kwargs)
+        reply = await super()._send(kind, uid, data, channel=channel, **kwargs)
+        assert uid == STRANGER or "private household bot" not in reply.text, "a member was turned away"
+        return reply
 
 
 STEPS = []
@@ -419,7 +423,7 @@ async def tidy(request, guild_id):
             await request(route)
         except discord.NotFound:
             pass
-        except discord.HTTPException:
+        except Exception:
             left += 1
     assert not left, f"{left} test rooms or events couldn't be deleted; the next run tries again"
 
