@@ -61,22 +61,22 @@ def test_treats_cost_points_boost_and_stop_at_two(conn, now):
 
 def test_outfits_are_household_owned_and_worn_one_at_a_time(conn, now):
     with pytest.raises(UserError):
-        wilson.buy_outfit(conn, "bandana", ANN, now)
-    assert wilson.owned(conn) == []
+        wilson.buy_outfit(conn, "halloween", ANN, now)
+    assert wilson.owned(conn) == ["bandana"] and wilson.wearing(conn) == "bandana"
     give(conn, now, 500)
     give(conn, now, 500, BEN)
     with pytest.raises(UserError):
-        wilson.wear(conn, "bandana")
-    wilson.buy_outfit(conn, "bandana", ANN, now)
+        wilson.wear(conn, "halloween")
+    wilson.buy_outfit(conn, "halloween", ANN, now)
     with pytest.raises(UserError):
-        wilson.buy_outfit(conn, "bandana", BEN, now)
+        wilson.buy_outfit(conn, "halloween", BEN, now)
     with pytest.raises(UserError):
         wilson.buy_outfit(conn, "cape", BEN, now)
     assert points.balance(conn, ANN) == 420 and points.balance(conn, BEN) == 500
     wilson.buy_outfit(conn, "bowtie", BEN, now)
-    wilson.wear(conn, "bandana")
+    wilson.wear(conn, "halloween")
     wilson.wear(conn, "bowtie")
-    assert wilson.wearing(conn) == "bowtie" and wilson.owned(conn) == ["bandana", "bowtie"]
+    assert wilson.wearing(conn) == "bowtie" and wilson.owned(conn) == ["bandana", "halloween", "bowtie"]
     wilson.wear(conn, None)
     assert wilson.wearing(conn) is None
 
