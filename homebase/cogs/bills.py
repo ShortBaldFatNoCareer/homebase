@@ -48,7 +48,7 @@ class AmountModal(ui.GatedModal, title="Confirm the amount"):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         text, view = _pay(interaction, self.instance_id, self.rev, bills.parse_money(self.amount.value))
-        await interaction.response.send_message(text, view=view)
+        await ui.tell_both(interaction, text, view)
 
 
 class PaidButton(ui.GatedButton, template=r"hb:bill:paid:(?P<bill>\d+):(?P<id>\d+):(?P<rev>\d+)"):
@@ -70,7 +70,7 @@ class PaidButton(ui.GatedButton, template=r"hb:bill:paid:(?P<bill>\d+):(?P<id>\d
             await interaction.response.send_modal(AmountModal(self.instance_id, self.rev, row["cents"]))
             return
         text, view = _pay(interaction, self.instance_id, self.rev, None)
-        await interaction.response.send_message(text, view=view)
+        await ui.tell_both(interaction, text, view)
 
 
 class UnpayButton(ui.GatedButton, template=r"hb:bill:unpay:(?P<id>\d+):(?P<rev>\d+)"):
@@ -88,7 +88,7 @@ class UnpayButton(ui.GatedButton, template=r"hb:bill:unpay:(?P<id>\d+):(?P<rev>\
             raise UserError("That payment has already changed.")
         name = bills.unpay(bot.conn, self.instance_id, bot.now())
         bot.refresh_dashboard()
-        await interaction.response.send_message(f"↩️ {_name(name)} is open again.")
+        await interaction.response.edit_message(content=f"↩️ {_name(name)} is open again.", view=None)
 
 
 class Bills(commands.Cog):

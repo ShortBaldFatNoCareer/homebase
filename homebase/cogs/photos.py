@@ -125,21 +125,22 @@ class Photos(commands.Cog):
 
     @photo.command(name="random", description="Show a random memory")
     async def random_(self, interaction: discord.Interaction):
-        await self.show_random(interaction, "No photos yet. Add one with /photo add.")
+        await self.show_random(interaction)
 
     @photo.command(name="wilson", description="Show a random photo of Wilson")
     async def wilson_(self, interaction: discord.Interaction):
         await self.show_random(interaction, "No photos of Wilson yet. Add one with /photo add and set wilson to True.",
                                wilson=True)
 
-    async def show_random(self, interaction: discord.Interaction, empty: str, wilson: bool = False) -> None:
-        await interaction.response.defer()
+    async def show_random(self, interaction: discord.Interaction, empty: str = "No photos yet. Add one with /photo add.",
+                          wilson: bool = False, private: bool = False) -> None:
+        await interaction.response.defer(ephemeral=private, thinking=True)
         while row := photos.pick_random(self.bot.conn, wilson):
             if url := await fresh_url(self.bot, row):
-                await say(interaction, ephemeral=False, embed=photo_embed(self.bot.conn, row, url))
+                await say(interaction, ephemeral=private, embed=photo_embed(self.bot.conn, row, url))
                 return
             photos.mark_missing(self.bot.conn, row["id"])
-        await say(interaction, empty, ephemeral=False)
+        await say(interaction, empty, ephemeral=private)
 
     @photo.command(name="browse", description="Flip through photos")
     @app_commands.autocomplete(project=project_choices)

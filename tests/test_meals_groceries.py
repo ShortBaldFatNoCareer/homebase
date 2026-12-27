@@ -32,6 +32,20 @@ def test_dinner_pays_once_and_undo_replan_does_not_farm(conn, now):
     assert points.balance(conn, ANN) == 20
 
 
+def test_uncook_checks_the_version_and_the_48_hours(conn, now):
+    meal = meals.plan(conn, now.date(), "dinner", "Tacos")
+    old = meals.cook(conn, meal, ANN, now)
+    assert meals.uncook(conn, meal, now, old["rev"]) == "Tacos"
+    new = meals.cook(conn, meal, BEN, now)
+    assert new["rev"] == old["rev"] + 1
+    for rev, when in ((old["rev"], now), (new["rev"], now + timedelta(hours=49))):
+        with pytest.raises(UserError):
+            meals.uncook(conn, meal, when, rev)
+    assert points.balance(conn, BEN) == 20
+    meals.uncook(conn, meal, now + timedelta(hours=47), new["rev"])
+    assert points.balance(conn, BEN) == 0
+
+
 def test_replace_keeps_id_and_rev(conn, now):
     first = meals.plan(conn, now.date(), "dinner", "Tacos")
     meals.cook(conn, first, ANN, now)

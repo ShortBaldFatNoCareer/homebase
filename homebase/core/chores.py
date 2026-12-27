@@ -113,6 +113,18 @@ def due(conn, today: date) -> list[dict]:
     return [item for item in listing(conn, today) if item["due"] <= today]
 
 
+def pick(conn, user_id: int, today: date, seed: int, last: int | None = None) -> dict | None:
+    """One due chore for someone who would rather not choose. Their partner's only come up when nothing else is left.
+
+    `last` is the one just shown: asking again walks on through the others. `only` says there are no others."""
+    items = due(conn, today)
+    pool = [item for item in items if item["assignee"] in (None, user_id)] or items
+    if not pool:
+        return None
+    ids = [item["id"] for item in pool]
+    return {**pool[(ids.index(last) + 1 if last in ids else seed) % len(pool)], "only": len(pool) == 1}
+
+
 def upcoming(conn, today: date, days: int = 7) -> list[dict]:
     if away.household_away(conn, today):
         return []

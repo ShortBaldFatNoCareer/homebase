@@ -117,7 +117,7 @@ def test_cog_loads_embed_and_buttons_round_trip(conn):
             match = template.fullmatch(button.item.custom_id)
             again = await type(button).from_custom_id(None, button.item, match)
             assert again.item.custom_id == button.item.custom_id
-        assert {c.name for c in bot.tree.get_command("wilson").commands} == {"see", "treat", "pet", "shop", "fed", "walked", "groomed"}
+        assert {c.name for c in bot.tree.get_command("wilson").commands} == {"see", "treat", "pet", "shop", "fed", "walked", "groomed", "scrapbook"}
         assert len(cog.ShopView(conn, date(2027, 1, 13)).pick.options) == len(wilson.OUTFITS) + 2 <= 25
         embed, file = cog.wilson_embed(bot)
         assert embed.image.url == "attachment://wilson.png" and file.filename == "wilson.png"

@@ -21,15 +21,20 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 from homebase.bot import HomebaseBot
 from homebase.cogs import household
 from homebase.config import Config
-from homebase.core import db, points, wilson
+from homebase.core import db, dreams, points, wilson
 from homebase.core.errors import UserError
 
 from . import test_flows
 from .conftest import ANN, BEN, TZ
-from .test_flows import STRANGER, FakeDiscord, check_message
+from .test_flows import STRANGER, FakeDiscord, check_message, nested, shown
 
 CATEGORY = "🧪 Wilson test"
 MADE_UP = {ANN, BEN, STRANGER}
+
+
+def buttons(message):
+    """Everything in it that can be pressed or picked from."""
+    return [i for i in nested(message.get("components") or []) if "custom_id" in i]
 
 
 class LiveDiscord(FakeDiscord):
@@ -49,7 +54,7 @@ class LiveDiscord(FakeDiscord):
             body = {**body, "flags": body.get("flags", 0) | 4096}  # silent: the owner sees these rooms too
         if body:
             body = copy.deepcopy(body)
-            for item in (i for row in body.get("components") or [] for i in row["components"]):
+            for item in buttons(body):
                 stand_in = f"live-test:{len(self.ids_sent)}"
                 self.ids_sent[stand_in], item["custom_id"] = item["custom_id"], stand_in
             if form:
@@ -60,7 +65,7 @@ class LiveDiscord(FakeDiscord):
             kwargs["form"] = form
         data = await self.discord(route, **kwargs)
         if isinstance(data, dict):
-            for item in (i for row in data.get("components") or [] for i in row["components"]):
+            for item in buttons(data):
                 item["custom_id"] = self.ids_sent.get(item["custom_id"], item["custom_id"])
         return data
 
@@ -193,18 +198,72 @@ async def dashboard(bot, live):
     await cog.refresh()
     await cog.refresh()
     board, = live.in_channel("dashboard")
-    # Discord lists a picture used in an embed there, not under attachments
-    assert board["embeds"][0]["image"].get("width") and not board["attachments"], "Wilson isn't on the dashboard"
+    picture = next(i for i in nested(board["components"]) if i["type"] == 12)["items"][0]["media"]
+    assert picture.get("width"), "Wilson isn't on the dashboard"
     for room in ("dashboard", "home"):
         cid = db.get_setting(bot.conn, f"channel:{room}")
         pins = await live.request(Route("GET", "/channels/{channel_id}/pins", channel_id=cid))
         assert pins, f"nothing is pinned in {room}"
-    for label in ("Wilson", "Add", "Store", "Grocery list", "Help"):
+    cid = db.get_setting(bot.conn, "channel:dashboard")
+    left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=cid))
+    assert [m["id"] for m in left] == [board["id"]], "something else is in Wilson's room"
+    for label in ("Wilson", "Add", "Store", "More", "Pick for me"):
         await live.click(ANN, board, label)
-    opened = await live.click(BEN, board, "Log workout")
+    opened = await live.click(BEN, board, "Workout")
     await live.submit(BEN, opened, "Gym", "45", "")
-    opened = await live.click(BEN, board, "Note")
-    await live.submit(BEN, opened, "coffee is on", "")
+    await live.submit(BEN, await live.click(BEN, board, "Plan dinner"), "Pasta test", "", "me")
+    await cog.refresh()
+    await live.click(BEN, board, "Cooked")
+    await live.click(ANN, live.in_channel("home")[-1], "Thanks")
+    await live.click(BEN, live.in_channel("home")[-1], "Undo")
+    bot.conn.execute("DELETE FROM meals")
+
+
+@step
+async def old_dashboard_is_replaced(bot, live):
+    """The change from the embed that was live before."""
+    old = await bot.home_channel("dashboard").send(embed=discord.Embed(title="Old dashboard test"))
+    db.set_setting(bot.conn, "dashboard:message", old.id)
+    bot.conn.execute("DELETE FROM settings WHERE key='dashboard:format'")
+    for message in live.in_channel("dashboard"):
+        if int(message["id"]) != old.id:
+            await bot.home_channel("dashboard").get_partial_message(int(message["id"])).delete()
+    await bot.get_cog("Dashboard").refresh()
+    left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=bot.home_channel("dashboard").id))
+    # private answers from the steps before are ordinary messages here, so look for dashboards only
+    boards = [m["id"] for m in left if m.get("pinned") or m["id"] == str(old.id)]
+    assert boards == [db.get_setting(bot.conn, "dashboard:message")], "not exactly one dashboard"
+
+
+@step
+async def more_menu(bot, live):
+    menu = (await live.click(ANN, live.in_channel("dashboard")[0], "More")).messages[-1]
+    await live.submit(ANN, await live.click(ANN, menu, "Note"), "coffee is on", "")
+    for label in ("My points", "This week", "All chores", "Memory", "Wilson picks dinner", "Help"):
+        reply = await live.click(ANN, menu, label)
+        assert reply.ephemeral, f"{label} answered in public"
+    await live.submit(ANN, await live.click(ANN, menu, "Shared goal"), "Trip test", "300")
+    points.earn(bot.conn, ANN, 50, "chore", "goal seed", "", bot.now())
+    await live.submit(ANN, await live.click(ANN, menu, "Shared goal"), "20")
+    await live.command(ANN, "store goal_cancel")
+    await live.submit(ANN, await live.click(ANN, menu, "Away"), "me", "tomorrow")
+    await live.click(ANN, (await live.click(ANN, menu, "Away")).messages[-1], "home")
+    await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore"))
+    await live.click(ANN, (await live.click(ANN, menu, "Undo my last")).messages[-1], "Yes")
+
+
+@step
+async def dreams_and_scrapbook(bot, live):
+    await live.command(ANN, "wilson scrapbook")
+    for back, place in enumerate(dreams.PLACES, start=1):
+        bot.conn.execute("INSERT INTO dreams(day,place,find,shown) VALUES(?,?,0,?)",
+                         ((bot.today() - timedelta(days=back)).isoformat(), place, back > 1))
+    book = (await live.command(ANN, "wilson scrapbook")).messages[-1]
+    await live.click(ANN, book, 3, values=["moon"])
+    posts = len(live.in_channel("home"))
+    await bot.get_cog("Dashboard").digest(bot.today())
+    morning = live.in_channel("home")[posts]
+    assert len(morning["embeds"]) == 2 and morning["embeds"][1]["image"].get("width"), "the dream has no postcard"
 
 
 @step

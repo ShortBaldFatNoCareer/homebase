@@ -1,4 +1,4 @@
-"""/note: Wilson carries a few words to your partner. Also his bedtime tuck-in at 21:00."""
+"""/note: Wilson carries a few words to your partner. Also the Thanks button and his bedtime tuck-in at 21:00."""
 from datetime import date, time, timedelta
 
 import discord
@@ -7,7 +7,7 @@ from discord.ext import commands
 
 from .. import ui
 from ..bot import say
-from ..core import db, evening, notes, wilson
+from ..core import db, evening, notes, thanks, wilson
 
 esc = discord.utils.escape_markdown
 
@@ -57,6 +57,36 @@ class NoteButton(ui.GatedButton, template=r"hb:note:write"):
         await interaction.response.send_modal(NoteModal())
 
 
+class ThanksButton(ui.GatedButton, template=r"hb:thanks:(?P<doer>\d+)"):
+    """On a post about something one person did. Pressing it adds a line to that post and leaves its other buttons."""
+
+    def __init__(self, doer: int):
+        super().__init__(discord.ui.Button(label="Thanks", emoji="💛", custom_id=f"hb:thanks:{doer}"))
+        self.doer = doer
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["doer"]))
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        from .household import announce
+        bot, user_id, post = interaction.client, interaction.user.id, interaction.message
+        if user_id == self.doer:
+            await say(interaction, "💛 This one was all you. The button is here so your partner can say thanks.")
+            return
+        thanks.record(bot.conn, post.id, user_id, bot.now())
+        others = [discord.ui.Button.from_component(button) for row in post.components for button in row.children
+                  if button.custom_id != self.item.custom_id]
+        text = f"{post.content}\n💛 {esc(db.member_name(bot.conn, user_id))} says thanks"
+        await interaction.response.edit_message(content=text, view=ui.persistent(*others))
+        await announce(bot, user_id)
+
+
+def thanks_buttons(bot, doer: int) -> list[ThanksButton]:
+    """Empty when there is nobody else to say it."""
+    return [ThanksButton(doer)] if len(db.members(bot.conn)) == 2 else []
+
+
 class Notes(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -83,5 +113,5 @@ class Notes(commands.Cog):
 async def setup(bot):
     cog = Notes(bot)
     await bot.add_cog(cog)
-    bot.add_dynamic_items(NoteButton)
+    bot.add_dynamic_items(NoteButton, ThanksButton)
     bot.add_job("evening", time(21, 0), cog.tuck_in, grace=timedelta(minutes=90))

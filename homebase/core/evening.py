@@ -11,6 +11,7 @@ DONE = (
     ("💸", "bill paid", "SELECT COUNT(*) FROM bill_instances i JOIN bills b ON b.id=i.bill_id "
                        "WHERE i.status='paid' AND b.autopay=0 AND i.paid_on=?"),
     ("📸", "new photo", "SELECT COUNT(*) FROM photos WHERE local_date=?"),
+    ("💛", "thank-you", "SELECT COUNT(*) FROM thanks WHERE local_date=?"),
 )
 PLURALS = {"meal cooked": "meals cooked", "bill paid": "bills paid"}
 

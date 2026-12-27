@@ -183,9 +183,12 @@ def skip(conn, instance_id: int, rev: int, today: date) -> str:
         return instance(conn, instance_id)["name"]
 
 
-def summary(conn, today: date) -> list[str]:
+def summary(conn, today: date, skip: int | None = None) -> list[str]:
+    """`skip` is an instance already shown elsewhere."""
     overdue, soon = [], []
     for row in open_instances(conn):
+        if row["id"] == skip:
+            continue
         due = date.fromisoformat(row["due"])
         if due < today:
             overdue.append(f"{row['name']} ({due:%b} {due.day})")

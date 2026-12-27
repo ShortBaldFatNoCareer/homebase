@@ -32,7 +32,7 @@ Audience: two people on phones. Every daily action must be one tap or one short 
 **Projects**: project with tasks (points each), progress bar, notes, status.
 **Photos**: `/photo add` with attachment, caption, optional album/project; bot reposts to #photos; index stores channel+message id
   (Discord CDN links expire, so refetch the message for a fresh URL).
-**Dashboard**: one auto-updating pinned message in #dashboard: today's chores, dinner, bills due, events, points. Morning digest at a set hour; weekly recap Sunday evening with charts and the week's winner.
+**Dashboard**: one auto-updating pinned Components V2 message in #dashboard: Wilson, a button per chore due, dinner, one bill due, events, the week together, points. Morning digest at a set hour; weekly recap Sunday evening with charts and the week's winner.
 **Achievements**: small fixed list (first chore, 7-day streak, 30-day streak, level 5, 100 chores...) announced once.
 
 ## Setup
@@ -59,3 +59,9 @@ Backups: daily `sqlite3` online backup kept for 14 days.
    the second is added by the first with `/join @partner`. Channels visible only to members and the bot. `allowed_mentions` none by default.
 10. Transactions only through `db.tx`. Instances carry `rev`, included in ledger refs and button ids.
 11. Native Discord events mirror only the next occurrence; failure there never affects our own event.
+12. **Nothing else stays in the dashboard room.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
+13. **Dreams** are the household's: 20 activity points per person at home earns that night's dream, settled once after the 03:00 rollover, and an undo
+    never takes one back. No points come from them. Places with the fewest finds come first, so the first ten are ten new postcards.
+14. **Thanks** carry no points and no ping. One per post, from the other person, never counted per person in public.
+15. **Left out on purpose**, after looking at similar apps: rooms with dirt meters (long setup, and a red bar is guilt), weekly winners, and anything
+    that needs upkeep of its own.

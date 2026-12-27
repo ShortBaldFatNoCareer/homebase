@@ -3,7 +3,7 @@ import json
 import random
 from datetime import date, datetime, timedelta
 
-from . import clock, db, groceries, points
+from . import chores, clock, db, groceries, points
 from .errors import UserError
 
 SLOTS = ("breakfast", "lunch", "dinner")
@@ -63,7 +63,7 @@ def week(conn, today: date) -> list:
 
 
 def cook(conn, meal_id: int, user_id: int, now: datetime) -> dict:
-    """Mark a meal cooked. Returns id, title, slot, date and the points paid."""
+    """Mark a meal cooked. Returns id, rev, title, slot, date and the points paid."""
     today = clock.household_day(now)
     with db.tx(conn):
         row = get(conn, meal_id)
@@ -75,17 +75,22 @@ def cook(conn, meal_id: int, user_id: int, now: datetime) -> dict:
             raise UserError("That one is already marked cooked.")
         paid = DINNER_POINTS if row["slot"] == "dinner" and day >= today - timedelta(days=1) else 0
         points.earn(conn, user_id, paid, "meal", f"meal:{meal_id}:{row['rev']}", f"Cooked {row['title']}", now)
-    return {"id": meal_id, "title": row["title"], "slot": row["slot"], "date": day, "points": paid}
+    return {"id": meal_id, "rev": row["rev"], "title": row["title"], "slot": row["slot"], "date": day, "points": paid}
 
 
-def uncook(conn, meal_id: int, now: datetime) -> None:
+def uncook(conn, meal_id: int, now: datetime, rev: int | None = None) -> str:
+    """Take back a cooked meal within 48 hours. `rev` guards stale buttons. Returns its title."""
     with db.tx(conn):
         row = get(conn, meal_id)
-        cur = conn.execute("UPDATE meals SET cooked_by=NULL, rev=rev+1 WHERE id=? AND cooked_by IS NOT NULL AND rev=?",
-                           (meal_id, row["rev"]))
-        if not cur.rowcount:
-            raise UserError("That meal isn't marked cooked.")
-        points.reverse(conn, f"meal:{meal_id}:{row['rev']}", f"Undid cooking {row['title']}", now)
+        ref = f"meal:{meal_id}:{row['rev']}"
+        if row["cooked_by"] is None or rev not in (None, row["rev"]):
+            raise UserError("That one was already undone.")
+        paid = conn.execute("SELECT created_at FROM ledger WHERE ref=?", (ref,)).fetchone()
+        if now - datetime.fromisoformat(paid["created_at"]) > chores.UNDO_WINDOW:
+            raise UserError("It's been more than 48 hours, so that one stays as it is.")
+        conn.execute("UPDATE meals SET cooked_by=NULL, rev=rev+1 WHERE id=?", (meal_id,))
+        points.reverse(conn, ref, f"Undid cooking {row['title']}", now)
+    return row["title"]
 
 
 def add_recipe(conn, name: str, ingredients: str, link: str = "") -> int:

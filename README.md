@@ -39,21 +39,23 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 ## Everyday use
 
-No need to remember commands: tap **➕ Add** to put something in and **❓ Help** (or `/help`) for the rest.
+No need to remember commands. #🐾・wilsons-spot is one message with Wilson, today and a button for each thing to do: tap what's done,
+tap **➕ Add** to put something in, and **☰ More** for the rest. The commands below do the same and a little extra.
 
 | | |
 |---|---|
-| Finish a chore | tap it in #🐾・wilsons-spot, or `/chore done` |
-| Plan and cook | `/meal plan`, `/meal cooked`, `/meal shop` |
+| Finish a chore | tap it in #🐾・wilsons-spot, or `/chore done`. Can't choose? **🎲 Pick for me** |
+| Say thank you | **💛 Thanks** under what your partner did, in #🏡・living-room |
+| Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
-| Workouts | the dashboard button, or `/fit log` |
-| Bills | `/bill add`, `/bill paid`, `/bill chart` |
+| Workouts | **💪 Workout**, or `/fit log` |
+| Bills | **✅ Paid** on the day it's due, or `/bill add`, `/bill paid`, `/bill chart` |
 | Calendar | `/event add`, `/event agenda`, `/event export` |
 | Projects | `/project new`, `/project task`, `/project view` |
 | Photos | `/photo add`, `/photo browse` |
 | Spend points | `/store browse` |
-| Wilson | `/wilson fed`, `walked`, `groomed`, `see`, `treat`, `pet`, `shop` |
-| You | `/me`, `/undo`, `/away`, `/recap` |
+| Wilson | `/wilson fed`, `walked`, `groomed`, `see`, `treat`, `pet`, `shop`, `scrapbook` |
+| You | **☰ More** has notes, your points, this week, away, undo and the shared goal, or `/note`, `/me`, `/recap`, `/away`, `/undo` |
 
 Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yearly:03-14`.
 

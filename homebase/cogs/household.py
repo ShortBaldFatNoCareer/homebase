@@ -11,7 +11,7 @@ from .. import ui
 from ..bot import CHANNELS, HomebaseBot
 from ..core import achievements, away, chores, db, household, points, store, wilson
 from ..core.errors import UserError
-from .quick import AddButton, HelpButton
+from .quick import AddButton, Field, Form, HelpButton, QuickModal
 
 log = logging.getLogger("homebase")
 
@@ -167,6 +167,87 @@ def _bar(done: int, size: int) -> str:
     return "▰" * filled + "▱" * (10 - filled)
 
 
+async def show_me(interaction: discord.Interaction, chart: bool = False) -> None:
+    bot: HomebaseBot = interaction.client
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    user_id, today = interaction.user.id, bot.today()
+    info = household.profile(bot.conn, user_id, today)
+    embed = ui.embed(
+        f"{info['name']}: level {info['level']}",
+        f"{_bar(info['into_level'], info['level_size'])} {info['into_level']} of {info['level_size']} points to level {info['level'] + 1}\n"
+        f"💰 {info['balance']} points to spend\n🔥 {info['streak']} day streak")
+    embed.add_field(name="Achievements", value=ui.lines(info["achievements"], empty="Your first one is on the way."), inline=False)
+    history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]
+    embed.add_field(name="Recent", value=ui.lines(history), inline=False)
+    extra = {}
+    if chart:
+        from .. import charts
+
+        series = {info["name"]: points.daily_earned(bot.conn, user_id, today - timedelta(days=13), today)}
+        extra["file"] = await bot.render(charts.points_by_day, series)
+        embed.set_image(url="attachment://chart.png")
+    await interaction.followup.send(embed=embed, ephemeral=True, **extra)
+
+
+def _away_changed(bot: HomebaseBot) -> None:
+    chores.reconcile(bot.conn, bot.today())  # chores move with the household's time away
+    bot.refresh_dashboard()
+
+
+async def go_away(interaction: discord.Interaction, everyone: bool, start: str, end: str) -> None:
+    bot, today = interaction.client, interaction.client.today()
+    first = ui.parse_day(start, today)
+    last = ui.parse_day(end, today)
+    if last < first:  # "friday" to "monday" means the Monday after that Friday
+        last = ui.parse_day(end, first)
+    away.add(bot.conn, None if everyone else interaction.user.id, first, last, today)
+    _away_changed(bot)
+    await ui.tell_both(interaction, f"🧳 {_subject(interaction, everyone)} is away {first:%a %b %d} to {last:%a %b %d}. Streaks are paused.")
+
+
+async def come_home(interaction: discord.Interaction, everyone: bool) -> None:
+    bot = interaction.client
+    if not away.cancel(bot.conn, None if everyone else interaction.user.id, bot.today()):
+        raise UserError("There's no current or upcoming time away to cancel.")
+    _away_changed(bot)
+    await ui.tell_both(interaction, f"👋 Welcome back! {_subject(interaction, everyone)} is no longer marked away.")
+
+
+def _subject(interaction: discord.Interaction, everyone: bool) -> str:
+    return "The household" if everyone else discord.utils.escape_markdown(interaction.user.display_name)
+
+
+async def _save_away(interaction: discord.Interaction, who: str, end: str) -> None:
+    if who.casefold() not in ("", "me", "both"):
+        raise UserError("Who's away? Type me or both.")
+    await go_away(interaction, who.casefold() == "both", "today", end)
+
+
+AWAY_FORM = Form("Time away", (Field("Who? me or both", "Empty means just you", max_length=10),
+                               Field("Last day away", "sunday or 1/15", True, 20)), _save_away)
+
+
+async def open_away(interaction: discord.Interaction) -> None:
+    """A form to mark time away, or the way home for someone who already is."""
+    bot, today = interaction.client, interaction.client.today()
+    if away.is_away(bot.conn, interaction.user.id, today):
+        everyone = away.household_away(bot.conn, today)
+        await interaction.response.send_message(f"🧳 {'Everyone is' if everyone else 'You are'} marked away. Home early?",
+                                                view=ComeHomeView(everyone), ephemeral=True)
+    else:
+        await interaction.response.send_modal(QuickModal(AWAY_FORM))
+
+
+class ComeHomeView(ui.GatedView):
+    def __init__(self, everyone: bool):
+        super().__init__()
+        self.everyone = everyone
+
+    @discord.ui.button(label="Yes, back home", emoji="👋", style=discord.ButtonStyle.success)
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await come_home(interaction, self.everyone)
+
+
 class Household(commands.Cog):
     def __init__(self, bot: HomebaseBot):
         self.bot = bot
@@ -196,52 +277,19 @@ class Household(commands.Cog):
     @app_commands.command(description="Your level, points and achievements")
     @app_commands.describe(chart="Add a graph of the last 14 days")
     async def me(self, interaction: discord.Interaction, chart: bool = False) -> None:
-        await interaction.response.defer(ephemeral=True)
-        user_id, today = interaction.user.id, self.bot.today()
-        info = household.profile(self.bot.conn, user_id, today)
-        embed = ui.embed(
-            f"{info['name']}: level {info['level']}",
-            f"{_bar(info['into_level'], info['level_size'])} {info['into_level']} of {info['level_size']} points to level {info['level'] + 1}\n"
-            f"💰 {info['balance']} points to spend\n🔥 {info['streak']} day streak")
-        embed.add_field(name="Achievements", value=ui.lines(info["achievements"], empty="Your first one is on the way."), inline=False)
-        history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]
-        embed.add_field(name="Recent", value=ui.lines(history), inline=False)
-        extra = {}
-        if chart:
-            from .. import charts
-
-            series = {info["name"]: points.daily_earned(self.bot.conn, user_id, today - timedelta(days=13), today)}
-            extra["file"] = await self.bot.render(charts.points_by_day, series)
-            embed.set_image(url="attachment://chart.png")
-        await interaction.followup.send(embed=embed, ephemeral=True, **extra)
+        await show_me(interaction, chart)
 
     @app_commands.command(name="away", description="Pause chores and streaks while you're away")
     @app_commands.describe(who="Just you, or everyone", start="First day, like today or 1/15", end="Last day away",
                            cancel="End time away now")
     async def away_(self, interaction: discord.Interaction, who: Literal["me", "household"] = "me",
                     start: str = "today", end: str | None = None, cancel: bool = False) -> None:
-        conn, today = self.bot.conn, self.bot.today()
-        user_id = interaction.user.id if who == "me" else None
-        subject = discord.utils.escape_markdown(interaction.user.display_name) if who == "me" else "The household"
         if cancel:
-            if not away.cancel(conn, user_id, today):
-                raise UserError("There's no current or upcoming time away to cancel.")
-            text = f"👋 Welcome back! {subject} is no longer marked away."
+            await come_home(interaction, who == "household")
+        elif end is None:
+            raise UserError("Add an end date, the last day you're away.")
         else:
-            if end is None:
-                raise UserError("Add an end date, the last day you're away.")
-            first = ui.parse_day(start, today)
-            last = ui.parse_day(end, today)
-            if last < first:  # "friday" to "monday" means the Monday after that Friday
-                last = ui.parse_day(end, first)
-            away.add(conn, user_id, first, last, today)
-            text = f"🧳 {subject} is away {first:%a %b %d} to {last:%a %b %d}. Streaks are paused."
-        if user_id is None:
-            from ..core import chores
-
-            chores.reconcile(conn, today)
-        self.bot.refresh_dashboard()
-        await interaction.response.send_message(text)
+            await go_away(interaction, who == "household", start, end)
 
 
 async def setup(bot: HomebaseBot) -> None:

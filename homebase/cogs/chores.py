@@ -9,6 +9,7 @@ from discord.utils import escape_markdown
 from .. import ui
 from ..core import chores, db, recur, undo
 from ..core.errors import UserError
+from .notes import ThanksButton
 from .wilson import cheer
 
 SCHEDULES = [("Every day", "daily"), ("Just once", "once"), ("Every 3 days", "every:3"), ("Every 2 weeks", "every:14"),
@@ -61,7 +62,7 @@ async def finish(interaction: discord.Interaction, instance_id: int, rev: int, s
     result = chores.complete(bot.conn, instance_id, rev, interaction.user.id, bot.now(), split)
     buttons = [UndoButton(instance_id, rev)]
     if not split and len(db.members(bot.conn)) == 2:
-        buttons.append(TogetherButton(instance_id, rev))
+        buttons = [ThanksButton(interaction.user.id), *buttons, TogetherButton(instance_id, rev)]
     await tell(interaction, done_text(bot, result), ui.persistent(*buttons))
     await celebrate(bot, result["paid"])
     bot.refresh_dashboard()
@@ -112,9 +113,38 @@ class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?
         bot = interaction.client
         result = chores.together(bot.conn, self.instance_id, self.rev, bot.now())
         view = ui.persistent(UndoButton(self.instance_id, result["rev"]))
-        await interaction.response.edit_message(content=done_text(bot, result), view=view)
+        thanks = [line for line in interaction.message.content.splitlines() if line.startswith("💛 ")]
+        await interaction.response.edit_message(content="\n".join([done_text(bot, result), *thanks]), view=view)
         await celebrate(bot, result["paid"])
         bot.refresh_dashboard()
+
+
+class PickButton(ui.GatedButton, template=r"hb:chore:pick(?::(?P<last>\d+))?"):
+    """Pick for me. Under a pick it is Another, which remembers the chore just shown and redraws that reply."""
+
+    def __init__(self, last: int | None = None):
+        super().__init__(discord.ui.Button(label="Another" if last else "Pick for me", emoji="🎲",
+                                           custom_id=f"hb:chore:pick:{last}" if last else "hb:chore:pick"))
+        self.last = last
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["last"]) if match["last"] else None)
+
+    async def press(self, interaction):
+        bot, user_id = interaction.client, interaction.user.id
+        item = chores.pick(bot.conn, user_id, bot.today(), int(bot.now().timestamp()), self.last)
+        text, buttons = "🐶 There's nothing left to pick today. Wilson suggests the sofa.", []
+        if item:
+            text = f"🎲 Wilson picked **{escape_markdown(item['name'])}** · {item['points']} pts"
+            if item["assignee"] not in (None, user_id):
+                who = escape_markdown(db.member_name(bot.conn, item["assignee"]))
+                text = f"There's nothing left for you today. If you fancy surprising {who}:\n{text}"
+            buttons = [DoneButton(item["id"], item["rev"], "Did it"), *([] if item["only"] else [PickButton(item["id"])])]
+        if self.last:
+            await interaction.response.edit_message(content=text, view=ui.persistent(*buttons))
+        else:
+            await interaction.response.send_message(text, view=ui.persistent(*buttons), ephemeral=True)
 
 
 async def open_choices(interaction: discord.Interaction, current: str):
@@ -176,21 +206,8 @@ class Chores(commands.Cog):
 
     @chore.command(name="list", description="What's due and coming up")
     async def show(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        today = self.bot.today()
-        chores.reconcile(self.bot.conn, today)
-        items = chores.listing(self.bot.conn, today)
-        if not items:
-            await interaction.followup.send("No chores yet. `/chore starter` adds a sensible set.")
-            return
-        rows = []
-        for item in items:
-            who = f" · {db.member_name(self.bot.conn, item['assignee'])}" if item["assignee"] else ""
-            when = "waiting" if item["overdue"] else day_text(item["due"], today)
-            rows.append(f"**{escape_markdown(item['name'])}** · {when} · {item['points']} pts{who}")
-        buttons = [DoneButton(i["id"], i["rev"], i["name"]) for i in chores.due(self.bot.conn, today)]
-        extra = {"view": ui.persistent(*buttons)} if buttons else {}
-        await interaction.followup.send(embed=ui.embed("🧹 Chores", ui.lines(rows, 4096)), **extra)
+        from .more import show_chores  # more imports this module
+        await show_chores(interaction)
 
     @chore.command(description="Mark a chore done")
     @app_commands.describe(together="Split the points between you")
@@ -254,5 +271,5 @@ async def setup(bot):
         bot.refresh_dashboard()
 
     await bot.add_cog(Chores(bot))
-    bot.add_dynamic_items(DoneButton, UndoButton, TogetherButton)
+    bot.add_dynamic_items(DoneButton, UndoButton, TogetherButton, PickButton)
     bot.add_job("chores", time(3, 5), tidy, grace=timedelta(hours=23))
