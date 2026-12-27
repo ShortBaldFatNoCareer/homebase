@@ -73,7 +73,7 @@ up to two a day each. He has a bandana for every season and holiday and changes 
 ## Privacy
 
 Weight entries are shown only to the person who logged them. They are still stored in the database file, so whoever runs the
-computer can read them, along with everything else. `/fit delete_weight` removes yours from the live database; daily backups drop off after 14 days. On Oracle, the copies kept off the server are replaced within a month.
+computer can read them, along with everything else. `/fit delete_weight` removes yours from the live database; daily backups drop off after 14 days. On Oracle, the copies kept off the server are replaced within about two months.
 
 ## Backups
 
@@ -87,13 +87,13 @@ It uses only [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/f
 
 1. In the Oracle console, open your profile > **API keys** > **Add API key**. Download the private key, press **Add**, and copy the configuration text it shows.
 2. Make a key for the server: `ssh-keygen -t ed25519 -N "" -f ~/.ssh/homebase`
-3. In GitHub, open the repository's **Settings** > **Environments** > **production** and add these secrets:
+3. In GitHub, open the repository's **Settings** > **Environments** > **production** (create it if it isn't there) and add these secrets:
 
    | Secret | Value |
    |---|---|
    | `OCI_CONFIG` | The configuration text from step 1 |
    | `OCI_PRIVATE_KEY` | The whole private key file from step 1 |
-   | `SSH_PRIVATE_KEY` | The whole `~/.ssh/homebase` file |
+   | `SSH_PRIVATE_KEY` | The whole `~/.ssh/homebase` file, not the `.pub` one. The server keeps this key, so don't change it later |
    | `DISCORD_TOKEN` | Your bot token |
    | `GUILD_ID` | Your server id |
 

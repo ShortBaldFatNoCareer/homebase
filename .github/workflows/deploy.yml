@@ -37,10 +37,11 @@ jobs:
           printf '%s\n' "$OCI_CONFIG" | tr -d '\r' | sed "s|^ *key_file *=.*|key_file=$HOME/.oci/key.pem|" > ~/.oci/config
           value() { sed -n "s/^ *$1 *= *//p" ~/.oci/config; }
           for name in user fingerprint tenancy; do echo "::add-mask::$(value $name)"; done
+          key=$(ssh-keygen -y -f ~/.ssh/id) # a bad key must stop here: the server keeps its first one for good
           {
             echo "TF_VAR_tenancy=$(value tenancy)"
             echo "TF_VAR_region=$(value region)"
-            echo "TF_VAR_ssh_public_key=$(ssh-keygen -y -f ~/.ssh/id)"
+            echo "TF_VAR_ssh_public_key=$(cut -d" " -f1,2 <<< "$key")" # without its name@computer comment
           } >> "$GITHUB_ENV"
 
       - name: Create or update the server
