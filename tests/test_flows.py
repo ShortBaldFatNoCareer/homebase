@@ -1,0 +1,669 @@
+"""End-to-end flows through discord.py's real dispatch, against a fake Discord that enforces its limits.
+
+Only the two HTTP doors are replaced (REST and interaction webhooks), so command parsing, autocomplete binding,
+DynamicItem templates, gating, views and modals are all the library's own code.
+"""
+import asyncio
+import io
+import itertools
+import logging
+from datetime import datetime, timedelta
+from pathlib import Path
+
+import discord
+import pytest
+from discord.webhook.async_ import AsyncWebhookAdapter
+
+from homebase import ui
+from homebase.bot import HomebaseBot
+from homebase.cogs.wilson import PetButton
+from homebase.config import Config
+from homebase.core import db, points
+
+from .conftest import ANN, BEN, TZ
+
+GUILD, APP, STRANGER, BOTROLE, LOBBY = 1, 999, 3003, 50, 60
+NAMES = {ANN: "Ann", BEN: "Ben", STRANGER: "Sam", APP: "Wilson"}
+STAMP = "2027-01-13T23:00:00+00:00"
+INVITE = 2269400858225680
+
+
+def user(uid):
+    return {"id": str(uid), "username": NAMES[uid].lower(), "global_name": NAMES[uid], "discriminator": "0",
+            "avatar": None, "bot": uid == APP}
+
+
+def member(uid, permissions=None):
+    out = {"user": user(uid), "roles": [str(BOTROLE)] if uid == APP else [], "joined_at": STAMP, "deaf": False,
+           "mute": False, "flags": 0, "nick": None}
+    if permissions is not None:
+        out["permissions"] = str(permissions)
+    return out
+
+
+def check_message(body: dict, files: list, kept: list = ()):
+    """What Discord would reject."""
+    assert len(body.get("content") or "") <= 2000, "content too long"
+    names = [f.filename for f in files] + list(kept)
+    total = 0
+    for embed in body.get("embeds") or []:
+        parts = [embed.get("title", ""), embed.get("description", ""), embed.get("footer", {}).get("text", "")]
+        assert len(parts[0]) <= 256 and len(parts[1]) <= 4096
+        assert len(embed.get("fields", [])) <= 25
+        for field in embed.get("fields", []):
+            assert 1 <= len(field["name"]) <= 256 and 1 <= len(field["value"]) <= 1024, field["name"]
+            parts += [field["name"], field["value"]]
+        total += sum(map(len, parts))
+        for key in ("image", "thumbnail"):
+            url = embed.get(key, {}).get("url", "")
+            if url.startswith("attachment://"):
+                assert url[len("attachment://"):] in names, f"{url} has no file"
+    assert total <= 6000, "embeds too long"
+    rows = body.get("components") or []
+    assert len(rows) <= 5
+    seen = set()
+    for row in rows:
+        assert 1 <= len(row["components"]) <= 5
+        for item in row["components"]:
+            assert 1 <= len(item["custom_id"]) <= 100 and item["custom_id"] not in seen
+            seen.add(item["custom_id"])
+            assert len(item.get("label") or "") <= 80
+            if item["type"] == 3:
+                assert 1 <= len(item["options"]) <= 25
+                for option in item["options"]:
+                    assert 1 <= len(option["label"]) <= 100 and 1 <= len(option["value"]) <= 100
+    for f in files:
+        assert not f.fp.closed and f.fp.read(), "an upload was already consumed"
+
+
+class Reply:
+    """What one interaction got back."""
+
+    def __init__(self, token):
+        self.token, self.callback, self.messages, self.original = token, None, [], None
+
+    @property
+    def text(self):
+        out = []
+        for m in self.messages:
+            out.append(m.get("content") or "")
+            for e in m.get("embeds") or []:
+                out += [e.get("title", ""), e.get("description", "")]
+        return "\n".join(out)
+
+    @property
+    def ephemeral(self):
+        return bool(self.messages[-1].get("flags", 0) & 64)
+
+
+class FakeDiscord:
+    def __init__(self, bot):
+        self.bot = bot
+        self.ids = itertools.count(10_000)
+        self.channels, self.messages, self.replies, self.events = {}, {}, {}, []
+        self.fail_posts = False
+
+    # ---- storage
+    def store(self, channel_id, body, files, author=APP, flags=0):
+        mid = next(self.ids)
+        message = {"id": str(mid), "channel_id": str(channel_id), "type": 0, "author": user(author), "pinned": False,
+                   "content": body.get("content") or "", "embeds": body.get("embeds") or [],
+                   "components": body.get("components") or [], "flags": body.get("flags", flags), "tts": False,
+                   "mentions": [], "mention_roles": [], "mention_everyone": False, "edited_timestamp": None,
+                   "timestamp": STAMP, "attachments": [self.attachment(f.filename) for f in files]}
+        self.messages[mid] = message
+        return message
+
+    def attachment(self, name):
+        aid = next(self.ids)
+        return {"id": str(aid), "filename": name, "size": 4, "url": f"https://cdn/{aid}/{name}",
+                "proxy_url": f"https://cdn/{aid}/{name}", "content_type": "image/png"}
+
+    def patch(self, mid, body, files):
+        message = self.messages[mid]
+        replaced = "attachments" in body
+        check_message({**message, **body}, files, [] if replaced else [a["filename"] for a in message["attachments"]])
+        message.update({k: v for k, v in body.items() if k in ("content", "embeds", "components")})
+        if replaced:
+            message["attachments"] = [self.attachment(f.filename) for f in files]
+        return message
+
+    def in_channel(self, name):
+        cid = db.get_setting(self.bot.conn, f"channel:{name}")
+        return [m for m in self.messages.values() if m["channel_id"] == cid and not m["flags"] & 64]
+
+    @staticmethod
+    def error(cls, status):
+        response = type("R", (), {"status": status, "reason": "x"})()
+        return cls(response, "fake")
+
+    # ---- REST (bot token)
+    async def rest(self, route, *, files=None, form=None, **kwargs):
+        body = kwargs.get("json")
+        if form:
+            body = discord.utils._from_json(form[0]["value"])
+        files = files or []
+        method, path = route.method, route.path
+        url = route.url.split("/api/v10")[1].split("/")
+        if path == "/guilds/{guild_id}/members/{member_id}":
+            uid = int(url[-1])
+            if uid not in NAMES:
+                raise self.error(discord.NotFound, 404)
+            return member(uid)
+        if (method, path) == ("POST", "/guilds/{guild_id}/channels"):
+            for o in body.get("permission_overwrites", []):
+                assert not (int(o["allow"]) | int(o["deny"])) & ~INVITE, "overwrite beyond the bot's permissions"
+            cid = next(self.ids)
+            data = {"id": str(cid), "guild_id": str(GUILD), "name": body["name"], "type": body["type"], "position": 0,
+                    "parent_id": body.get("parent_id"), "permission_overwrites": body.get("permission_overwrites", [])}
+            self.channels[cid] = data
+            self.bot._connection.parse_channel_create(data)
+            return data
+        if (method, path) == ("PATCH", "/channels/{channel_id}"):
+            data = self.channels[int(url[-1])]
+            data.update(body)
+            return data
+        if (method, path) == ("POST", "/channels/{channel_id}/messages"):
+            if self.fail_posts:
+                raise self.error(discord.HTTPException, 500)
+            check_message(body, files)
+            return self.store(int(url[2]), body, files)
+        if path == "/channels/{channel_id}/messages/{message_id}":
+            mid = int(url[-1])
+            if mid not in self.messages:
+                raise self.error(discord.NotFound, 404)
+            if method == "PATCH":
+                return self.patch(mid, body, files)
+            if method == "DELETE":
+                del self.messages[mid]
+                return None
+            return self.messages[mid]
+        if "pins" in path:
+            return None
+        if path == "/guilds/{guild_id}/scheduled-events":
+            eid = next(self.ids)
+            self.events.append(body)
+            return {"id": str(eid), "guild_id": str(GUILD), "name": body["name"], "scheduled_start_time": STAMP,
+                    "privacy_level": 2, "status": 1, "entity_type": 3, "entity_metadata": body["entity_metadata"]}
+        raise AssertionError(f"unexpected request {method} {path}")
+
+    # ---- interaction webhooks
+    async def webhook(self, route, *, payload=None, multipart=None, files=None, params=None):
+        files = files or []
+        if multipart:
+            payload = discord.utils._from_json(multipart[0]["value"])
+        path, parts = route.path, route.url.split("/api/v10")[1].split("/")
+        if path.startswith("/interactions/"):
+            reply = self.replies[parts[3]]
+            assert reply.callback is None, "interaction answered twice"
+            kind, data = payload["type"], payload.get("data") or {}
+            reply.callback = payload
+            if kind == 4:
+                check_message(data, files)
+                reply.original = self.store(reply.channel, data, files)
+                reply.messages.append(reply.original)
+            elif kind == 5:
+                reply.thinking = data.get("flags", 0)
+            elif kind == 7:
+                reply.original = self.patch(int(reply.source["id"]), data, files)
+                reply.messages.append(reply.original)
+            elif kind == 6:
+                reply.original = reply.source
+            elif kind == 9:
+                assert 1 <= len(data["title"]) <= 45
+                for row in data["components"]:
+                    item = row["components"][0]
+                    assert 1 <= len(item["label"]) <= 45 and len(item.get("placeholder") or "") <= 100
+                    assert len(item.get("value") or "") <= item.get("max_length", 4000)
+            out = {"interaction": {"id": parts[2], "type": 2}}
+            if kind in (4, 7):
+                out["resource"] = {"type": kind, "message": reply.original}
+            return out
+        reply = self.replies[parts[3]]
+        assert reply.callback is not None, "followup before any response"
+        if path.endswith("@original"):
+            reply.messages.append(self.patch(int(reply.original["id"]), payload, files))
+            return reply.original
+        check_message(payload, files)
+        flags = payload.get("flags", 0)
+        if reply.callback["type"] == 5 and reply.original is None:
+            flags = reply.thinking  # the first followup fills the "thinking" message and keeps its visibility
+        message = self.store(reply.channel, {**payload, "flags": flags}, files)
+        reply.original = reply.original or message
+        reply.messages.append(message)
+        return message
+
+    # ---- people
+    async def _send(self, kind, uid, data, *, channel=LOBBY, message=None, manage=None):
+        iid = next(self.ids)
+        token = f"t{iid}"
+        reply = self.replies[token] = Reply(token)
+        reply.channel, reply.source = channel, message
+        permissions = discord.Permissions.all() if (uid == ANN if manage is None else manage) else discord.Permissions(2048)
+        payload = {"id": str(iid), "application_id": str(APP), "type": kind, "token": token, "version": 1,
+                   "guild_id": str(GUILD), "channel_id": str(channel), "data": data,
+                   "channel": {"id": str(channel), "type": 0, "name": "here", "position": 0, "guild_id": str(GUILD)}, "member": member(uid, permissions.value),
+                   "app_permissions": str(INVITE), "locale": "en-US", "entitlements": [], "attachment_size_limit": 10485760}
+        if message is not None:
+            payload["message"] = message
+        before = asyncio.all_tasks()
+        self.bot._connection.parse_interaction_create(payload)
+        for _ in range(20):
+            new = [t for t in asyncio.all_tasks() - before
+                   if t.get_name().startswith(("CommandTree", "discord-ui-view", "discord-ui-modal", "discord-ui-dynamic"))]
+            if not new:
+                break
+            await asyncio.wait_for(asyncio.gather(*new), 20)
+            before |= set(new)
+        return reply
+
+    def _command_data(self, cmd, options):
+        parts = cmd.split()
+        command = self.bot.tree.get_command(parts[0], guild=None)
+        if len(parts) > 1:
+            command = command.get_command(parts[1])
+        out, resolved = [], {}
+        for key, value in options.items():
+            param = command.get_parameter(key)
+            assert param is not None, f"/{cmd} has no option {key}"
+            kind = param.type.value
+            if kind == 6:
+                resolved.setdefault("users", {})[str(value)] = user(value)
+                partial = member(value, 0)
+                del partial["user"]
+                resolved.setdefault("members", {})[str(value)] = partial
+                value = str(value)
+            elif kind == 11:
+                attachment = self.attachment(value)
+                resolved["attachments"] = {attachment["id"]: attachment}
+                value = attachment["id"]
+            out.append({"name": key, "type": kind, "value": value})
+        data = {"id": "7", "type": 1, "name": parts[0], "options": out}
+        if len(parts) > 1:
+            data["options"] = [{"name": parts[1], "type": 1, "options": out}]
+        if resolved:
+            data["resolved"] = resolved
+        return data
+
+    async def command(self, uid, cmd, /, *, channel=LOBBY, manage=None, **options):
+        reply = await self._send(2, uid, self._command_data(cmd, options), channel=channel, manage=manage)
+        assert reply.callback is not None, f"/{cmd} was never answered"
+        assert reply.callback["type"] != 5 or reply.messages, f"/{cmd} was left thinking"
+        return reply
+
+    async def suggest(self, uid, cmd, option, typed="", /, **options):
+        data = self._command_data(cmd, {**options, option: typed})
+        leaf = data["options"][0]["options"] if " " in cmd else data["options"]
+        next(o for o in leaf if o["name"] == option)["focused"] = True
+        reply = await self._send(4, uid, data)
+        assert reply.callback and reply.callback["type"] == 8, f"no suggestions for /{cmd} {option}"
+        choices = reply.callback["data"]["choices"]
+        assert len(choices) <= 25 and all(1 <= len(c["name"]) <= 100 and 1 <= len(str(c["value"])) <= 100 for c in choices)
+        return choices
+
+    def button(self, message, label):
+        for row in message["components"]:
+            for item in row["components"]:
+                if (item["type"] == label if isinstance(label, int) else
+                        label in (item.get("label") or "") or label == item["custom_id"]):
+                    return item
+        raise AssertionError(f"no button {label!r} in {message['components']}")
+
+    async def click(self, uid, message, label, values=None):
+        item = self.button(message, label)
+        data = {"custom_id": item["custom_id"], "component_type": item["type"]}
+        if values:
+            data["values"] = values
+        reply = await self._send(3, uid, data, channel=int(message["channel_id"]), message=message)
+        assert reply.callback is not None, f"button {label!r} was never answered"
+        assert reply.callback["type"] != 5 or reply.messages, f"button {label!r} was left thinking"
+        return reply
+
+    async def submit(self, uid, opened, *values):
+        modal = opened.callback["data"]
+        rows = [{"type": 1, "components": [{"type": 4, "custom_id": row["components"][0]["custom_id"], "value": v}]}
+                for row, v in zip(modal["components"], values)]
+        reply = await self._send(5, uid, {"custom_id": modal["custom_id"], "components": rows}, channel=opened.channel)
+        assert reply.callback is not None, "modal was never answered"
+        return reply
+
+
+@pytest.fixture
+def run(monkeypatch, caplog):
+    """run(scenario): a logged-in looking bot with every cog, talking to FakeDiscord."""
+
+    def go(scenario, *, expected=(), now=datetime(2027, 1, 13, 18, 0, tzinfo=TZ)):
+        async def main():
+            conn = db.connect(":memory:")
+            bot = HomebaseBot(Config("x", GUILD, TZ, Path(":memory:")), conn=conn)
+            await bot._async_setup_hook()
+            bot.wait_until_ready = lambda: asyncio.Event().wait()
+            clock = [now]
+            bot.now = lambda: clock[0]
+            fake = FakeDiscord(bot)
+            fake.clock = clock
+            monkeypatch.setattr(bot.http, "request", fake.rest)
+
+            async def cdn(url):
+                return b"png!"
+
+            monkeypatch.setattr(bot.http, "get_from_cdn", cdn)
+
+            async def hook(adapter, route, session=None, **kwargs):
+                kwargs.pop("proxy", None), kwargs.pop("proxy_auth", None)
+                return await fake.webhook(route, **kwargs)
+
+            monkeypatch.setattr(AsyncWebhookAdapter, "request", hook)
+            state = bot._connection
+            state.application_id = APP
+            state.user = discord.ClientUser(state=state, data=user(APP))
+            roles = [{"id": str(GUILD), "name": "@everyone", "permissions": str(1024 | 2048)},
+                     {"id": str(BOTROLE), "name": "Wilson", "permissions": str(INVITE)}]
+            for position, role in enumerate(roles):
+                role.update(position=position, color=0, hoist=False, managed=False, mentionable=False)
+            state._add_guild_from_data({"id": str(GUILD), "name": "Home", "owner_id": str(ANN), "roles": roles,
+                                        "members": [member(APP)], "channels": [], "member_count": 3})
+            await bot.load_cogs()
+            refreshes = []
+            bot.refresh_dashboard = lambda: refreshes.append(1)  # the real one waits 3 s; tests call refresh directly
+            try:
+                await scenario(bot, fake)
+            finally:
+                for cog in list(bot.cogs):
+                    await bot.remove_cog(cog)
+                conn.close()
+
+        with caplog.at_level(logging.WARNING):
+            asyncio.run(main())
+        bad = [r for r in caplog.records if r.levelno >= logging.ERROR
+               and not r.getMessage().startswith(tuple(expected) or ("\0",))]
+        assert not bad, [(r.getMessage(), r.exc_info) for r in bad]
+
+    return go
+
+
+async def household(fake):
+    await fake.command(ANN, "setup")
+    await fake.command(ANN, "join", partner=BEN)
+
+
+def test_setup_join_and_the_starter_button(run):
+    async def scenario(bot, fake):
+        setup = await fake.command(ANN, "setup")
+        assert setup.ephemeral and len(fake.channels) == 5
+        early = await fake.click(ANN, setup.messages[-1], "starter")
+        assert "private household bot" in early.text and early.ephemeral
+        await fake.command(ANN, "join")
+        added = await fake.command(ANN, "join", partner=BEN)
+        assert "Welcome home, Ben" in added.text
+        for name in ("category", "dashboard", "home", "groceries", "photos"):
+            channel = fake.channels[int(db.get_setting(bot.conn, f"channel:{name}"))]
+            allowed = {int(o["id"]) for o in channel["permission_overwrites"] if int(o["allow"]) & 1024}
+            assert allowed == {APP, ANN, BEN}, name
+        done = await fake.click(ANN, setup.messages[-1], "starter")
+        assert "are in" in done.text
+        again = await fake.command(BEN, "setup", manage=True)
+        assert "ready" in again.text and len(fake.channels) == 5
+
+    run(scenario)
+
+
+def test_join_before_setup_and_strangers_are_refused(run):
+    async def scenario(bot, fake):
+        await fake.command(ANN, "join", partner=BEN)
+        await fake.command(BEN, "setup", manage=True)
+        channel = fake.channels[int(db.get_setting(bot.conn, "channel:home"))]
+        assert {int(o["id"]) for o in channel["permission_overwrites"]} >= {ANN, BEN}
+        for name in ("me", "chore list", "wilson shop", "grocery list"):
+            reply = await fake.command(STRANGER, name)
+            assert "private household bot" in reply.text and reply.ephemeral
+        assert await fake._send(4, STRANGER, fake._command_data("chore done", {"chore": ""})) is not None
+        await bot.get_cog("Dashboard").refresh()
+        dashboard = fake.in_channel("dashboard")[0]
+        for label in ("Treat", "Pet", "Store", "Grocery list", "Log workout"):
+            reply = await fake.click(STRANGER, dashboard, label)
+            assert "private household bot" in reply.text and reply.ephemeral, label
+
+    run(scenario)
+
+
+def test_chore_add_done_together_undo(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        added = await fake.command(ANN, "chore add", name="Dishes", schedule="daily", points=20, who="rotate")
+        assert added.ephemeral
+        await fake.command(BEN, "chore add", name="Trash", schedule="once")
+        await fake.command(ANN, "chore list")
+        await fake.suggest(ANN, "chore add", "schedule", "every")
+        await fake.suggest(ANN, "chore add", "who")
+        await fake.suggest(ANN, "chore edit", "chore")
+        dishes = next(c for c in await fake.suggest(ANN, "chore done", "chore") if "Dishes" in c["name"])
+        reply = await fake.command(ANN, "chore done", chore=dishes["value"])
+        assert reply.ephemeral
+        posted = next(m for m in fake.in_channel("home") if "did **Dishes**" in m["content"])
+        await fake.click(BEN, posted, "together")
+        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 10
+        await fake.click(BEN, posted, "Undo")
+        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 0 and "undid" in posted["content"]
+        await bot.get_cog("Dashboard").refresh()
+        dashboard = fake.in_channel("dashboard")[0]
+        pressed = await fake.click(BEN, dashboard, "Trash")
+        assert pressed.ephemeral and points.balance(bot.conn, BEN) == 10
+        twice = await fake.click(ANN, dashboard, "Trash")
+        assert "already taken care of" in twice.text and twice.ephemeral
+        await fake.command(BEN, "undo")
+        nothing = await fake.command(BEN, "undo")
+        assert nothing.ephemeral and "Nothing of yours" in nothing.text
+        dishes = next(c for c in await fake.suggest(ANN, "chore skip", "chore") if "Dishes" in c["name"])
+        await fake.command(ANN, "chore skip", chore=dishes["value"])
+        gone = await fake.command(ANN, "chore skip", chore=dishes["value"])
+        assert gone.ephemeral and "taken care of" in gone.text
+
+    run(scenario)
+
+
+def test_store_buy_fulfil_decline_and_goal(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 500, "chore", "seed", "", bot.now())
+        empty = await fake.command(ANN, "store browse")
+        assert "empty" in empty.text
+        await fake.command(ANN, "store add", name="Dessert run", cost=100)
+        await fake.suggest(ANN, "store edit", "reward")
+        await fake.suggest(ANN, "store remove", "reward")
+
+        async def buy():
+            shop = await fake.command(ANN, "store browse")
+            value = fake.button(shop.messages[-1], 3)["options"][0]["value"]
+            await fake.click(ANN, shop.messages[-1], 3, values=[value])
+            bought = await fake.click(ANN, shop.messages[-1], "Buy")
+            assert "pending" in bought.text
+            return fake.in_channel("home")[-1]
+
+        offer = await buy()
+        own = await fake.click(ANN, offer, "Fulfilled")
+        assert own.ephemeral and "partner" in own.text
+        await fake.click(BEN, offer, "Fulfilled")
+        assert "fulfilled" in offer["content"] and offer["components"] == []
+        await fake.click(BEN, await buy(), "Decline")
+        assert points.balance(bot.conn, ANN) == 400
+        await buy()
+        waiting = await fake.command(ANN, "store pending")
+        await fake.click(ANN, waiting.messages[-1], "Cancel")
+        assert points.balance(bot.conn, ANN) == 400
+        await fake.command(ANN, "store goal_create", name="Trip", target=50)
+        await fake.command(ANN, "store goal_add", amount=80)
+        await fake.command(ANN, "me", chart=True)
+
+    run(scenario)
+
+
+def test_grocery_buttons_and_meals(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "grocery add", items=", ".join(f"thing {i}" for i in range(30)))
+        listing = fake.in_channel("groceries")[0]
+        await fake.click(BEN, listing, "thing 0")
+        assert fake.button(listing, "thing 0")["label"].startswith("✓")
+        await fake.click(BEN, listing, "Next")
+        assert fake.button(listing, "thing 25")
+        await fake.click(BEN, listing, "Prev")
+        await fake.click(BEN, listing, "Clear")
+        opened = await fake.click(BEN, listing, "Add")
+        await fake.submit(BEN, opened, "milk, 2 eggs")
+        await fake.command(ANN, "grocery list")
+        recipe = await fake.command(ANN, "meal recipe_add")
+        await fake.submit(ANN, recipe, "Tacos", "shells, beans", "")
+        await fake.suggest(ANN, "meal plan", "recipe", day="today")
+        choice = (await fake.suggest(ANN, "meal plan", "recipe"))[0]["value"]
+        await fake.command(ANN, "meal plan", day="today", recipe=choice, cook=BEN)
+        for name in ("meal week", "meal shop", "meal recipe_list"):
+            await fake.command(ANN, name)
+        await fake.command(BEN, "meal cooked")
+        assert points.balance(bot.conn, BEN) == 20
+
+    run(scenario)
+
+
+def test_bills_paid_and_reminders(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "bill add", name="Rent", amount="1200", due="today", payer=BEN)
+        await fake.command(ANN, "bill add", name="Net", amount="$60", due="today", autopay=True)
+        await bot.get_cog("Bills").remind(bot.today())
+        reminders = {m["content"]: m for m in fake.in_channel("home")}
+        rent = next(m for text, m in reminders.items() if "Rent" in text)
+        net = next(m for text, m in reminders.items() if "Net" in text)
+        paid = await fake.click(BEN, rent, "Paid")
+        assert "paid" in paid.text
+        await fake.click(BEN, paid.messages[-1], "Undo")
+        opened = await fake.click(ANN, net, "Paid")
+        assert "60.00" in (await fake.submit(ANN, opened, "61")).text.replace("61.00", "60.00")
+        choice = (await fake.suggest(ANN, "bill paid", "bill"))[0]["value"]
+        await fake.command(ANN, "bill paid", bill=choice)
+        await fake.suggest(ANN, "bill edit", "category")
+        await fake.command(ANN, "bill list")
+        await fake.command(ANN, "bill chart")
+
+    run(scenario)
+
+
+def test_refusals_stay_private(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        for name, words in (("bill chart", "Nothing paid"), ("undo", "Nothing of yours")):
+            reply = await fake.command(ANN, name)
+            assert reply.ephemeral and words in reply.text, name
+        await fake.command(ANN, "project new", name="Garden")
+        project = (await fake.suggest(ANN, "project task", "project"))[0]["value"]
+        await fake.command(ANN, "project task", project=project, title="Dig")
+        task = (await fake.suggest(ANN, "project done", "task"))[0]["value"]
+        await fake.command(ANN, "project done", task=task)
+        again = await fake.command(ANN, "project done", task=task)
+        assert again.ephemeral and "already done" in again.text
+
+    run(scenario)
+
+
+def test_button_messages_are_not_tracked_so_no_timeout_can_unregister_them(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 500, "chore", "seed", "", bot.now())
+        await fake.command(ANN, "store add", name="Dessert run", cost=100)
+        store = bot._connection._view_store
+        before = dict(store._dynamic_items)
+        shop = await fake.command(ANN, "store browse")
+        await fake.click(ANN, shop.messages[-1], 3, values=[fake.button(shop.messages[-1], 3)["options"][0]["value"]])
+        await fake.click(ANN, shop.messages[-1], "Buy")
+        waiting = await fake.command(ANN, "store pending")
+        sent = int(waiting.messages[-1]["id"])
+        assert sent not in store._synced_message_views and sent not in store._views
+        assert not ui.persistent(PetButton()).timeout and ui.persistent(PetButton()).is_finished()
+        assert store._dynamic_items == before
+        await fake.click(ANN, waiting.messages[-1], "Cancel")
+
+    run(scenario)
+
+    run(scenario)
+
+
+def test_photos_projects_events_fitness(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "project new", name="Garden")
+        project = (await fake.suggest(ANN, "project task", "project"))[0]["value"]
+        await fake.command(ANN, "project task", project=project, title="Dig")
+        await fake.command(ANN, "project task", project=project, title="Plant")
+        shown = await fake.command(ANN, "project view", project=project)
+        await fake.click(BEN, shown.messages[-1], "Dig")
+        task = (await fake.suggest(ANN, "project done", "task"))[0]["value"]
+        await fake.command(ANN, "project done", task=task)
+        await fake.command(ANN, "project list")
+        await fake.suggest(ANN, "photo add", "project", picture="a.png")
+        saved = await fake.command(ANN, "photo add", picture="a.png", caption="us", project=project)
+        assert saved.ephemeral and fake.in_channel("photos")[0]["attachments"]
+        browse = await fake.command(BEN, "photo browse")
+        await fake.click(BEN, browse.messages[-1], "Next")
+        await fake.command(BEN, "photo random")
+        await fake.command(ANN, "event add", title="Dentist", day="friday", time="3pm")
+        assert len(fake.events) == 1
+        event = (await fake.suggest(ANN, "event remove", "event"))[0]["value"]
+        await fake.command(ANN, "event agenda")
+        await fake.command(ANN, "event export")
+        await fake.command(ANN, "event add", title="Trash night", day="friday", repeats="weekly")
+        assert event
+        await fake.command(ANN, "fit log", kind="Walk", minutes=20)
+        await bot.get_cog("Dashboard").refresh()
+        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Log workout")
+        await fake.submit(BEN, opened, "Gym", "45", "")
+        for name in ("fit week", "fit history", "recap"):
+            await fake.command(ANN, name)
+        for reply in (await fake.command(ANN, "fit weight", pounds=180.0), await fake.command(ANN, "fit weight_chart"),
+                      await fake.command(ANN, "fit delete_weight")):
+            assert reply.ephemeral
+        await fake.click(ANN, reply.messages[-1], "Delete all")
+        await fake.command(ANN, "away", end="friday", who="household")
+        await fake.command(ANN, "away", cancel=True, who="household")
+
+    run(scenario)
+
+
+def test_wilson_shop_and_dashboard_refresh(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 500, "chore", "seed", "", bot.now())
+        cog = bot.get_cog("Dashboard")
+        await cog.refresh()
+        dashboard = fake.in_channel("dashboard")[0]
+        await cog.refresh()
+        assert len(fake.in_channel("dashboard")) == 1 and len(dashboard["attachments"]) == 1
+        seen = await fake.command(ANN, "wilson see")
+        await fake.click(ANN, seen.messages[-1], "Pet")
+        await fake.click(ANN, dashboard, "Treat")
+        await fake.click(ANN, dashboard, "Store")
+        await fake.click(ANN, dashboard, "Grocery list")
+        shop = await fake.command(ANN, "wilson shop")
+        assert shop.ephemeral
+        await fake.click(ANN, shop.messages[-1], 3, values=["bandana"])
+        await fake.click(ANN, shop.messages[-1], "Buy")
+        assert "bandana" in fake.in_channel("home")[-1]["content"]
+        del fake.messages[int(dashboard["id"])]
+        await cog.refresh()
+        assert len(fake.in_channel("dashboard")) == 1
+
+    run(scenario)
+
+
+def test_digest_that_could_not_be_posted_is_retried(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        morning = datetime(2027, 1, 14, 8, 0, tzinfo=TZ)
+        fake.clock[0], fake.fail_posts = morning, True
+        bot.jobs = [j for j in bot.jobs if j.name == "digest"]
+        await bot.run_due_jobs(morning)
+        assert not fake.in_channel("home")
+        fake.fail_posts = False
+        await bot.run_due_jobs(morning + timedelta(minutes=1))
+        assert "Good morning" in fake.in_channel("home")[0]["embeds"][0]["title"]
+
+    run(scenario, expected=("could not post", "job digest failed"))

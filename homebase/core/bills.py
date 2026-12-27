@@ -209,7 +209,7 @@ def monthly_by_category(conn, today: date, months: int = 6) -> dict[str, dict[st
 
 
 def _sent_key(reminder: dict) -> str:
-    return f"bill_reminder:{reminder['instance_id']}:{reminder['due'].isoformat()}:{reminder['stage']}"
+    return f"bill_reminder:{reminder['bill_id']}:{reminder['instance_id']}:{reminder['due'].isoformat()}:{reminder['stage']}"
 
 
 def reminders(conn, today: date) -> list[dict]:

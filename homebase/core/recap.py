@@ -11,7 +11,7 @@ PAST_WEEKS = 4
 
 def _earned(conn, user_id: int, start: date, end: date) -> int:
     """Net earnings without the team bonus, so the Sunday payout doesn't inflate the week it rewards."""
-    team = conn.execute("SELECT COALESCE(SUM(xp),0) FROM ledger WHERE user_id=? AND ref LIKE 'team:%' AND local_date BETWEEN ? AND ?",
+    team = conn.execute("SELECT COALESCE(SUM(xp),0) FROM ledger WHERE user_id=? AND (ref LIKE 'team:%' OR ref LIKE 'undo:team:%') AND local_date BETWEEN ? AND ?",
                         (user_id, start.isoformat(), end.isoformat())).fetchone()[0]
     return points.earned(conn, start, end, user_id) - team
 
@@ -69,15 +69,43 @@ def week(conn, day: date) -> dict:
             **{key: sum(p[key] for p in people) for key in ("chores", "workouts", "meals")}}
 
 
+def _team_rows(conn, start: date, user_id: int) -> tuple[int, str | None]:
+    """How many times this week's bonus was paid to them, and the ref still standing, if any."""
+    base = f"team:{start.isoformat()}:{user_id}"
+    refs = [r[0] for r in conn.execute("SELECT ref FROM ledger WHERE ref=? OR ref LIKE ?", (base, base + ":%"))]
+    live = [r for r in refs if not conn.execute("SELECT 1 FROM ledger WHERE ref=?", (f"undo:{r}",)).fetchone()]
+    return len(refs), live[0] if live else None
+
+
 def award(conn, day: date, now: datetime) -> list[int]:
     """Pay the team bonus for the week holding `day` if earned. Returns who was newly paid."""
     with db.tx(conn):
         data = week(conn, day)
         if not data["met"]:
             return []
-        return [p["user_id"] for p in data["people"]
-                if points.earn(conn, p["user_id"], TEAM_BONUS, "bonus", f"team:{data['start'].isoformat()}:{p['user_id']}",
-                               "Team bonus", now)]
+        paid = []
+        for person in data["people"]:
+            uid = person["user_id"]
+            used, live = _team_rows(conn, data["start"], uid)
+            ref = f"team:{data['start'].isoformat()}:{uid}" + (f":r{used}" if used else "")
+            if not live and points.earn(conn, uid, TEAM_BONUS, "bonus", ref, "Team bonus", now):
+                paid.append(uid)
+        return paid
+
+
+def settle(conn, day: date, now: datetime) -> None:
+    """After an earning or an undo: a bonus already paid for that week follows whether the goal is still met."""
+    start = clock.week_start(day)
+    with db.tx(conn):
+        if not conn.execute("SELECT 1 FROM ledger WHERE ref LIKE ?", (f"team:{start.isoformat()}:%",)).fetchone():
+            return
+        if week(conn, start)["met"]:
+            award(conn, start, now)
+            return
+        for member in db.members(conn):
+            live = _team_rows(conn, start, member["user_id"])[1]
+            if live:
+                points.reverse(conn, live, "Team goal no longer met", now)
 
 
 def _plural(count: int, word: str) -> str:

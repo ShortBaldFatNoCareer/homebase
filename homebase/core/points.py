@@ -15,7 +15,18 @@ def earn(conn, user_id: int, amount: int, category: str, ref: str, note: str, no
     """Record an earning. amount may be 0 (capped, still counts as activity). False if `ref` already exists."""
     if amount < 0:
         raise ValueError("earnings cannot be negative")
-    return _insert(conn, user_id, amount, amount, category, ref, note, clock.household_day(now).isoformat(), now)
+    day = clock.household_day(now)
+    with db.tx(conn):
+        added = _insert(conn, user_id, amount, amount, category, ref, note, day.isoformat(), now)
+        if added and category in ACTIVITY:
+            _settle_team(conn, day, now)
+    return added
+
+
+def _settle_team(conn, day: date, now: datetime) -> None:
+    from . import recap  # recap builds on this module
+
+    recap.settle(conn, day, now)
 
 
 def spend(conn, user_id: int, amount: int, category: str, ref: str, note: str, now: datetime) -> bool:
@@ -34,7 +45,11 @@ def reverse(conn, ref: str, note: str, now: datetime) -> bool:
     row = conn.execute("SELECT * FROM ledger WHERE ref=?", (ref,)).fetchone()
     if row is None:
         return False
-    return _insert(conn, row["user_id"], -row["delta"], -row["xp"], row["category"], f"undo:{ref}", note, row["local_date"], now)
+    with db.tx(conn):
+        added = _insert(conn, row["user_id"], -row["delta"], -row["xp"], row["category"], f"undo:{ref}", note, row["local_date"], now)
+        if added and row["category"] in ACTIVITY:
+            _settle_team(conn, date.fromisoformat(row["local_date"]), now)
+    return added
 
 
 def _insert(conn, user_id, delta, xp, category, ref, note, local_date, now) -> bool:

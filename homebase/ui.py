@@ -39,10 +39,15 @@ class GatedButton(discord.ui.DynamicItem[discord.ui.Button], template=r"hb:unuse
 
 
 def persistent(*items: discord.ui.Item) -> discord.ui.View:
-    """A never-expiring view for GatedButtons. At most 25; extra items are dropped."""
+    """A never-expiring view for GatedButtons. At most 25; extra items are dropped.
+
+    It is returned already stopped, so discord.py only draws it: clicks are matched by the templates registered with
+    add_dynamic_items. A tracked view gets a timeout on ephemeral messages, which can unregister those templates.
+    """
     view = discord.ui.View(timeout=None)
     for item in items[:25]:
         view.add_item(item)
+    view.stop()
     return view
 
 

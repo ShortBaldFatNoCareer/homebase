@@ -144,6 +144,11 @@ def complete(conn, instance_id: int, rev: int, user_id: int, now: datetime, spli
             if today < due_day - timedelta(days=early):
                 raise UserError(f"{row['name']} isn't due until {due_day:%a %b} {due_day.day}. "
                                 f"{'Come back that day.' if not early else 'It can be done from the day before.'}")
+        # working ahead is once a day, or an every-day weekly rule (or an edit) would pay twice
+        if row["status"] == "open" and due_day > today and conn.execute(
+                "SELECT 1 FROM chore_instances WHERE chore_id=? AND status='done' AND done_on=?",
+                (row["chore_id"], today.isoformat())).fetchone():
+            raise UserError(f"{row['name']} was already done today. Come back tomorrow.")
         people = [m["user_id"] for m in db.members(conn)] if split else [user_id]
         if split and len(people) != 2:
             raise UserError("Doing it together needs both of you to have joined.")

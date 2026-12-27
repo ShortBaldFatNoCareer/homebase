@@ -229,3 +229,18 @@ def test_cog_loads_and_done_button_works(conn, now, monkeypatch):
         announce.assert_awaited_once_with(bot, ANN)
 
     asyncio.run(run())
+
+
+def test_working_ahead_only_once_a_day(conn, now):
+    today = now.date()
+    cid = chores.add(conn, "Every day weekly", 50, "weekly:mon,tue,wed,thu,fri,sat,sun", today)
+    first = chores.listing(conn, today)[0]
+    chores.complete(conn, first["id"], first["rev"], 1001, now)
+    ahead = chores.listing(conn, today)[0]
+    with pytest.raises(UserError):
+        chores.complete(conn, ahead["id"], ahead["rev"], 1001, now)
+    chores.edit(conn, cid, today, rule="every:4")
+    moved = chores.listing(conn, today)[0]
+    with pytest.raises(UserError):
+        chores.complete(conn, moved["id"], moved["rev"], 1001, now)
+    assert points.balance(conn, 1001) == 50

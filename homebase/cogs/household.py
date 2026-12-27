@@ -112,7 +112,7 @@ class Household(commands.Cog):
             "1. If you haven't yet, run /join, then /join with your partner picked.\n"
             "2. Tap the button below for a few chores and rewards to start with.\n"
             "3. See your points any time with /me.",
-            view=StarterView(), ephemeral=True)
+            view=StarterView(timeout=86400), ephemeral=True)  # they may /join first
 
     @app_commands.command(description="Join the household, or add your partner")
     @app_commands.describe(partner="Leave empty to add yourself")

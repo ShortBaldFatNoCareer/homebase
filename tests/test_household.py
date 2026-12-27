@@ -71,3 +71,26 @@ def test_cog_loads_and_announces_each_level_once(conn, now):
         assert len([t for t in posted if "level 2" in t]) == 1
 
     asyncio.run(run())
+
+
+def test_team_bonus_follows_undo_and_redo(conn, now):
+    from datetime import timedelta
+
+    from homebase.core import chores, points, recap
+
+    today = now.date()
+    done = []
+    for n in range(8):
+        chores.add(conn, f"c{n}", 50, "once", today)
+        item = next(i for i in chores.listing(conn, today) if i["name"] == f"c{n}")
+        user = 1001 if n < 4 else 1002
+        chores.complete(conn, item["id"], 0, user, now)
+        done.append(item["id"])
+    assert recap.award(conn, today, now) == [1001, 1002]
+    later = now + timedelta(hours=1)
+    chores.undo(conn, done[0], later)
+    assert (points.balance(conn, 1001), points.balance(conn, 1002)) == (150, 200)
+    chores.complete(conn, done[0], 1, 1001, later)
+    assert (points.balance(conn, 1001), points.balance(conn, 1002)) == (225, 225)
+    assert recap.award(conn, today, later) == []
+    assert [p["points"] for p in recap.week(conn, today)["people"]] == [200, 200]

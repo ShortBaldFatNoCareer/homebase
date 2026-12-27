@@ -175,7 +175,9 @@ class Dashboard(commands.Cog):
             return
         _reconcile(bot.conn, today)
         ping = [m["user_id"] for m in members if not away.is_away(bot.conn, m["user_id"], today)]
-        await bot.post("home", ping=ping, embed=digest_embed(bot.conn, today), file=wilson_file(bot))
+        sent = await bot.post("home", ping=ping, embed=digest_embed(bot.conn, today), file=wilson_file(bot))
+        if sent is None and bot.home_channel("home"):
+            raise RuntimeError("the digest was not posted")  # the job runner retries
         bot.refresh_dashboard()
 
     async def recap_message(self, day: date, final: bool) -> tuple[discord.Embed, list[discord.File]]:
@@ -204,7 +206,8 @@ class Dashboard(commands.Cog):
         if not (data["total"] or data["chores"] or data["workouts"] or data["meals"]):
             return
         embed, files = await self.recap_message(day, final=True)
-        await bot.post("home", embed=embed, files=files)
+        if await bot.post("home", embed=embed, files=files) is None and bot.home_channel("home"):
+            raise RuntimeError("the recap was not posted")  # the job runner retries
         for user_id in paid:
             await household.announce(bot, user_id)
         bot.refresh_dashboard()

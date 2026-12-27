@@ -155,7 +155,7 @@ class HomebaseBot(commands.Bot):
                 day -= timedelta(days=1)
                 target = datetime.combine(day, job.at, now.tzinfo)
             row = self.conn.execute("SELECT state, attempts FROM job_runs WHERE job=? AND period=?", (job.name, day.isoformat())).fetchone()
-            if row and (row["state"] != "failed" or row["attempts"] >= 5):
+            if row and (row["state"] != "failed" or row["attempts"] >= 60):
                 continue
             late = now.astimezone(timezone.utc) - target.astimezone(timezone.utc)
             state = "skipped" if late > job.grace else "sent"

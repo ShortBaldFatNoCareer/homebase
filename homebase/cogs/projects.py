@@ -6,6 +6,7 @@ from discord.ext import commands
 from .. import charts, ui
 from ..bot import say
 from ..core import photos, projects
+from ..core.errors import UserError
 from .meals import share
 from .wilson import cheer
 
@@ -102,6 +103,8 @@ class Projects(commands.Cog):
     @app_commands.autocomplete(task=task_choices)
     async def done(self, interaction: discord.Interaction, task: str):
         row = projects.get_task(self.bot.conn, ui.picked_id(task))
+        if row["done_by"]:  # say so before the public defer, so only they see it
+            raise UserError("That task is already done.")
         await interaction.response.defer()
         await complete(interaction, row["id"], row["rev"])
 

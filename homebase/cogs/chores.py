@@ -201,10 +201,9 @@ class Chores(commands.Cog):
     async def skip(self, interaction: discord.Interaction, chore: str):
         instance_id = ui.picked_id(chore)
         row = self.bot.conn.execute("SELECT rev FROM chore_instances WHERE id=?", (instance_id,)).fetchone()
-        await interaction.response.defer()
         result = chores.skip(self.bot.conn, instance_id, row["rev"] if row else 0, interaction.user.id, self.bot.now())
         then = f" Next: {day_text(result['next_due'], self.bot.today())}." if result["next_due"] else ""
-        await interaction.followup.send(f"⏭️ Skipped **{escape_markdown(result['name'])}** this time.{then}")
+        await interaction.response.send_message(f"⏭️ Skipped **{escape_markdown(result['name'])}** this time.{then}")
         self.bot.refresh_dashboard()
 
     @chore.command(description="Change a chore")
@@ -240,8 +239,8 @@ class Chores(commands.Cog):
 
     @app_commands.command(name="undo", description="Undo your latest chore, meal or task (48 hours)")
     async def undo_command(self, interaction: discord.Interaction):
-        await interaction.response.defer()
-        await interaction.followup.send(escape_markdown(undo.undo_last(self.bot.conn, interaction.user.id, self.bot.now())))
+        text = undo.undo_last(self.bot.conn, interaction.user.id, self.bot.now())
+        await interaction.response.send_message(escape_markdown(text))
         self.bot.refresh_dashboard()
 
 

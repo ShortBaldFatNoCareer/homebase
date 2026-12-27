@@ -192,10 +192,10 @@ class Bills(commands.Cog):
 
     @group.command(name="chart", description="Monthly spending by category")
     async def chart(self, interaction: discord.Interaction):
-        await interaction.response.defer()
         data = bills.monthly_by_category(self.bot.conn, self.bot.today())
         if not any(data.values()):
             raise UserError("Nothing paid yet, so there's nothing to chart.")
+        await interaction.response.defer()
         await interaction.followup.send(file=await self.bot.render(charts.bill_spend, data))
 
 

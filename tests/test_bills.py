@@ -136,3 +136,21 @@ def test_cog_loads_and_buttons_round_trip(conn):
             assert (await cls.from_custom_id(None, button.item, match)).item.custom_id == button.item.custom_id
 
     asyncio.run(run())
+
+
+def test_reminder_not_swallowed_by_reused_instance_id(conn, now):
+    from datetime import date, timedelta
+
+    from homebase.core import bills
+
+    today = now.date()
+    bills.add(conn, "gym", 100, "weekly:thu", today)
+    first = bills.open_instances(conn)[0]
+    bills.pay(conn, first["id"], first["rev"], 1001, None, now)
+    nxt = bills.open_instances(conn)[0]
+    due = date.fromisoformat(nxt["due"])
+    for reminder in bills.reminders(conn, due - timedelta(days=3)):
+        bills.mark_reminded(conn, reminder)
+    bills.unpay(conn, first["id"], now)
+    bills.add(conn, "rent", 100000, f"monthly:{due.day}", due)
+    assert "rent" in [r["name"] for r in bills.reminders(conn, due - timedelta(days=3))]
