@@ -32,7 +32,10 @@ def profile(conn, user_id: int, today: date) -> dict:
         "into_level": xp - points.xp_for_level(level),
         "level_size": points.xp_for_level(level + 1) - points.xp_for_level(level),
         "balance": points.balance(conn, user_id),
-        "streak": points.streak(conn, user_id, today),
-        "achievements": achievements.earned(conn, user_id),
+        "days": points.week_days(conn, [user_id], today),
+        "streak": points.best_streak(conn, user_id),
+        "run": points.streak(conn, user_id, today),
+        "badges": achievements.earned(conn, user_id),
+        "upcoming": achievements.upcoming(conn, user_id, today),
         "history": points.history(conn, user_id, 8),
     }

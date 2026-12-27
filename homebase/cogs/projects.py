@@ -13,8 +13,7 @@ esc = discord.utils.escape_markdown
 
 
 def bar(done: int, total: int) -> str:
-    filled = round(10 * done / total) if total else 0
-    return f"{'▰' * filled}{'▱' * (10 - filled)} {done}/{total}"
+    return f"{done} of {total}\n{ui.bar(done, total)}"
 
 
 def project_view(conn, project_id: int) -> tuple[discord.Embed, discord.ui.View]:
@@ -122,7 +121,7 @@ class Projects(commands.Cog):
             await say(interaction, "No projects on the go. Try /project new.", ephemeral=False)
             return
         await interaction.response.defer()
-        text = ui.lines([f"**{esc(name)}** {bar(done, total)}" for name, done, total in active], 1900)
+        text = ui.lines([f"**{esc(name)}**: {bar(done, total)}" for name, done, total in active], 1900)
         charted = [row for row in active if row[2]]
         extra = {"file": await self.bot.render(charts.project_progress, charted)} if charted else {}
         await say(interaction, text, ephemeral=False, **extra)

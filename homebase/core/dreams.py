@@ -63,9 +63,9 @@ def line(conn, today: date) -> str | None:
     if goal is None:
         return None
     if have >= goal:
-        return "🌙 A lovely dream is lined up for tonight"
+        return "🌙 Wilson has earned a lovely dream for tonight"
     filled = 10 * have // goal
-    return f"🌙 Tonight's dream {'▰' * filled}{'▱' * (10 - filled)} {have} of {goal}"
+    return f"🌙 To a good dream tonight: {have} of {goal} pts\n{'▰' * filled}{'▱' * (10 - filled)}"
 
 
 def found(conn) -> dict[str, set[int]]:

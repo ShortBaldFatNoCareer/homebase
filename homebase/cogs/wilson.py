@@ -34,8 +34,7 @@ def wilson_embed(bot: HomebaseBot) -> tuple[discord.Embed, discord.File]:
     outfit = wilson.wearing(bot.conn, bot.today())
     rows = [wilson.line(mood["key"], today.toordinal() + mood["score"]), "", *wilson.summary(bot.conn, today)]
     if mood["next_at"] is not None:
-        filled = max(0, mood["score"]) * 10 // mood["next_at"]
-        rows.append("▰" * filled + "▱" * (10 - filled))
+        rows.append(ui.bar(max(0, mood["score"]), mood["next_at"]))
     if outfit:
         rows.append(f"Wearing: {wilson.OUTFITS[outfit][0]}")
     embed = ui.embed("🐶 Wilson", "\n".join(rows))
@@ -139,7 +138,7 @@ async def pet(interaction: discord.Interaction) -> None:
 
 class WilsonButton(ui.GatedButton, template=r"hb:wilson:panel"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Wilson", emoji="🐶", style=discord.ButtonStyle.primary,
+        super().__init__(discord.ui.Button(label="Feed or walk Wilson", emoji="🐶", style=discord.ButtonStyle.primary,
                                            custom_id="hb:wilson:panel"))
 
     @classmethod
@@ -154,7 +153,7 @@ class WilsonButton(ui.GatedButton, template=r"hb:wilson:panel"):
 
 class FedButton(ui.GatedButton, template=r"hb:wilson:fed"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Fed", emoji="🍽️", style=discord.ButtonStyle.success,
+        super().__init__(discord.ui.Button(label="Fed", emoji="🥣", style=discord.ButtonStyle.success,
                                            custom_id="hb:wilson:fed"))
 
     @classmethod
@@ -203,7 +202,7 @@ class AnotherMeal(ui.GatedView):
 class Panel(ui.GatedView):
     """Wilson's private panel. Every tap redraws it."""
 
-    @discord.ui.button(label="Fed", emoji="🍽️", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Fed", emoji="🥣", style=discord.ButtonStyle.success)
     async def fed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await log_care(interaction, "fed", panel=True)
 
@@ -394,7 +393,7 @@ class Wilson(commands.Cog):
 
     async def nudge(self, day: date) -> None:
         if care.dinner_unlogged(self.bot.conn, day):
-            await self.bot.post("home", "🍽️ Wilson's dinner isn't logged yet", view=ui.persistent(FedButton()))
+            await self.bot.post("home", "🥣 Wilson's dinner isn't logged yet", view=ui.persistent(FedButton()))
 
     @group.command(description="Log that Wilson has been fed")
     async def fed(self, interaction: discord.Interaction) -> None:

@@ -12,7 +12,7 @@ from .household import announce
 from .quick import Field, Form, QuickModal, whole_number
 
 ACTIONS = {  # key: (core function, button label, style, past tense)
-    "ok": (store.fulfil, "✅ Fulfilled", discord.ButtonStyle.success, "fulfilled"),
+    "ok": (store.fulfil, "✅ It happened", discord.ButtonStyle.success, "made this happen:"),
     "no": (store.decline, "Decline", discord.ButtonStyle.secondary, "declined"),
     "cancel": (store.cancel, "Changed my mind", discord.ButtonStyle.secondary, "cancelled"),
 }
@@ -34,14 +34,14 @@ class RedemptionButton(ui.GatedButton, template=r"hb:store:(?P<action>ok|no|canc
         row = act(bot.conn, self.rid, interaction.user.id, bot.now())
         actor = escape_markdown(db.member_name(bot.conn, interaction.user.id))
         text = f"🎁 {actor} {done} **{escape_markdown(row['name'])}**."
-        if done != "fulfilled":
+        if self.action != "ok":
             text += f" {row['cost']} points are back with {escape_markdown(db.member_name(bot.conn, row['buyer']))}."
         await interaction.response.edit_message(content=text, embed=None, view=None)
         bot.refresh_dashboard()
         # an edit doesn't notify anyone, so tell the buyer when their partner answers
         if row["buyer"] != interaction.user.id:
             await bot.post("home", text, ping=[row["buyer"]])
-        if done == "fulfilled":
+        if self.action == "ok":
             await announce(bot, row["buyer"])
 
 
@@ -111,14 +111,14 @@ class ConfirmView(ui.GatedView):
         self.stop()
         name = escape_markdown(row["name"])
         await interaction.response.edit_message(
-            content=f"🎁 **{name}** is yours. Your partner taps ✅ Fulfilled once it happens. "
+            content=f"🎁 **{name}** is yours. Your partner taps ✅ It happened once it has. "
                     f"You have {points.balance(bot.conn, user_id)} points left.", view=None)
         bot.refresh_dashboard()
         partners = [m["user_id"] for m in db.members(bot.conn) if m["user_id"] != user_id]
         buttons = ui.persistent(*(RedemptionButton(action, row["id"]) for action in ACTIONS))
         posted = await bot.post(
             "home", f"🎁 {escape_markdown(db.member_name(bot.conn, user_id))} got **{name}** ({row['cost']} points).\n"
-            "When you've made it happen, tap ✅ Fulfilled.",
+            "Once you've done it for them, tap ✅ It happened.",
             ping=partners, view=buttons)
         if posted is None:
             await interaction.followup.send(f"I couldn't post it to {bot.where('home')}. It's under **⏳ Waiting** in {bot.where('rewards')}.", ephemeral=True)
@@ -167,13 +167,22 @@ async def add_to_goal(interaction: discord.Interaction, amount: int, goal_id: in
     who = escape_markdown(db.member_name(bot.conn, interaction.user.id))
     text = f"🎯 {who} added {goal['added']} to **{escape_markdown(goal['name'])}**: {goal['total']}/{goal['target']}."
     reached = goal["status"] == "reached"
-    if reached:
-        text += " You made it! 🎉"
     bot.refresh_dashboard()
-    await ui.tell_both(interaction, text, picture="goal" if reached else None)
+    await ui.tell_both(interaction, text + (" You made it! 🎉" if reached else ""), picture="goal" if reached else None)
     if reached:
         for user_id in store.contributors(bot.conn, goal["id"]):
             await announce(bot, user_id)
+
+
+GOAL_ART = {"trip": "trip travel holiday vacation weekend flight beach camping", "datenight": "date anniversary restaurant dinner",
+            "gaming": "game console playstation xbox nintendo", "movie": "movie cinema concert show", "bath": "spa massage sauna",
+            "coffee": "coffee espresso", "takeout": "takeout sushi pizza"}
+
+
+def goal_card(goal: dict) -> tuple:
+    """The shared goal as cards.goal draws it, with a picture at the end of the trail that fits its name."""
+    words = set(goal["name"].casefold().split())
+    return goal["name"], goal["total"], goal["target"], next((art for art, fits in GOAL_ART.items() if words & set(fits.split())), None)
 
 
 async def open_goal(interaction: discord.Interaction) -> None:

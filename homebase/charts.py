@@ -21,14 +21,14 @@ FONT = FontProperties(family="DejaVu Sans")  # comes with matplotlib, so it look
 GLYPHS = {code for code in get_font(findfont(FONT)).get_charmap() if code < 0x2190 and chr(code).isprintable()}  # what it can draw, without its stray emoji
 
 
-def _plain(value: str) -> str:
+def drawable(value: str) -> str:
     """Only what the font can draw, on one line. Emoji and scripts it lacks would come out as empty boxes."""
     return " ".join("".join(c if ord(c) in GLYPHS else " " if c.isspace() else "" for c in str(value)).split())
 
 
 def _text(value: str, limit: int = 24) -> str:
     """A label safe to draw: no emoji, no mathtext, not too long."""
-    plain = _plain(value).lstrip("_") or "?"  # a leading _ hides a legend entry
+    plain = drawable(value).lstrip("_") or "?"  # a leading _ hides a legend entry
     if len(plain) > limit:
         plain = plain[: limit - 1].rstrip() + "…"
     return plain.replace("$", r"\$")
@@ -322,7 +322,7 @@ def month(title: str, first: date, weeks: int, today: date, items: dict[date, li
         y = top + 54
         for kind, name in chips[:2]:
             colour, room = KINDS[kind][0], inner - 21
-            text = _plain(name) or kind.capitalize()
+            text = drawable(name) or kind.capitalize()
             lines = _wrap(text, room) if len(chips) == 1 else [_fit(text, room)]
             tall = CHIP + NEXT_LINE * (len(lines) - 1)
             box(left + 5, y, inner - 10, tall, 8, facecolor=colour, alpha=0.3 * fade)

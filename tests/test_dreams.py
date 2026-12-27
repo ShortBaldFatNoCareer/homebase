@@ -94,9 +94,9 @@ def test_only_the_newest_untold_dream_is_told(conn):
 
 def test_the_dashboard_line(conn):
     good_day(conn, START, 15)
-    assert dreams.line(conn, START) == "🌙 Tonight's dream ▰▰▰▱▱▱▱▱▱▱ 15 of 40"
+    assert dreams.line(conn, START) == "🌙 To a good dream tonight: 15 of 40 pts\n▰▰▰▱▱▱▱▱▱▱"
     good_day(conn, START, 25, BEN)
-    assert dreams.line(conn, START) == "🌙 A lovely dream is lined up for tonight"
+    assert dreams.line(conn, START) == "🌙 Wilson has earned a lovely dream for tonight"
 
 
 def test_places_are_complete():

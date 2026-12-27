@@ -99,12 +99,46 @@ def daily_earned(conn, user_id: int, start: date, end: date) -> dict[date, int]:
     return out
 
 
-def streak(conn, user_id: int, today: date) -> int:
-    """Consecutive active days. Today not done yet doesn't break it; days away neither count nor break it."""
+def active_days(conn, user_id: int) -> set[str]:
+    """The days on which they did something."""
     marks = ",".join("?" * len(ACTIVITY))
-    active = {row[0] for row in conn.execute(
+    return {row[0] for row in conn.execute(
         f"""SELECT DISTINCT l.local_date FROM ledger l WHERE l.user_id=? AND l.category IN ({marks}) AND l.ref NOT LIKE 'undo:%'
             AND NOT EXISTS (SELECT 1 FROM ledger u WHERE u.ref='undo:'||l.ref)""", (user_id, *ACTIVITY))}
+
+
+def week_days(conn, user_ids: list[int], today: date) -> list[str]:
+    """Monday to Sunday of this week: "done" if any of these people did something, "away", "next" for what is still to come, or "quiet"."""
+    active, out = set().union(*(active_days(conn, uid) for uid in user_ids)), []
+    for day in (clock.week_start(today) + timedelta(days=i) for i in range(7)):
+        if day.isoformat() in active:
+            out.append("done")
+        elif all(away.is_away(conn, uid, day) for uid in user_ids):
+            out.append("away")
+        else:
+            out.append("next" if day >= today else "quiet")
+    return out
+
+
+def best_streak(conn, user_id: int) -> int:
+    """The longest run of active days ever. Days away neither count nor break it."""
+    active = active_days(conn, user_id)
+    if not active:
+        return 0
+    day, last, run, best = date.fromisoformat(min(active)), date.fromisoformat(max(active)), 0, 0
+    while day <= last:
+        if day.isoformat() in active:
+            run += 1
+            best = max(best, run)
+        elif not away.is_away(conn, user_id, day):
+            run = 0
+        day += timedelta(days=1)
+    return best
+
+
+def streak(conn, user_id: int, today: date) -> int:
+    """Consecutive active days. Today not done yet doesn't break it; days away neither count nor break it."""
+    active = active_days(conn, user_id)
     if not active:
         return 0
     first, day, count = date.fromisoformat(min(active)), today, 0

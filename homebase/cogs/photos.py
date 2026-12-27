@@ -128,7 +128,7 @@ class Photos(ui.Board):
     def draw(self) -> discord.ui.LayoutView:
         return ui.persistent_layout(Container(
             ui.board_picture("photos"),
-            TextDisplay("## 📸 Our pictures\nTap **📷 Add a photo** and Wilson keeps it, so it can come back as a memory. "
+            TextDisplay("Tap **📷 Add a photo** and Wilson keeps it, so it can come back as a memory. "
                         "You can also just drop one in here, but he won't remember those."),
             ActionRow(AddPhotoButton(), LookBackButton()),
             accent_color=ui.COLOR))

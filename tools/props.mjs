@@ -1,5 +1,5 @@
 // Things around Wilson, as SVG strings. Small props are centred on 0,0 and about 120 wide, so one drawing serves scenes, badges and emoji.
-import {path,st,pf,id} from './wilson.mjs';
+import {print,path,st,pf,id} from './wilson.mjs';
 export const at=(x,y,k,t,r=0)=>`<g transform="translate(${x},${y}) scale(${k})${r?` rotate(${r})`:''}">${t}</g>`;
 export const box=(x,y,w,h,f,s='none',r=8,sw=5)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${f}" stroke="${s}" stroke-width="${s==='none'?0:sw}"/>`;
 export const oval=(x,y,rx,ry,f,s='none',sw=5)=>`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" stroke="${s}" stroke-width="${s==='none'?0:sw}"/>`;
@@ -52,6 +52,23 @@ export const THINGS={
 };
 export const thing=(name,x=0,y=0,k=1,r=0)=>at(x,y,k,THINGS[name](),r);
 Object.assign(THINGS,{
+ leash:()=>L('M-34,-34 C-86,20 -20,70 10,30 C34,-2 58,10 52,46','#a32c3a',19)+L('M-34,-34 C-86,20 -20,70 10,30 C34,-2 58,10 52,46','#e5564f',11)+dot(-20,-42,24,'none','#a32c3a',21)+dot(-20,-42,24,'none','#e5564f',12)+dot(52,52,10,'#d9dde3','#6d7480',5),
+ hands:()=>[-1,1].map(s=>at(s*27,4,1,O('M-26,46 V-4 C-26,-58 26,-58 26,-4 V46 Q26,58 14,58 H-14 Q-26,58 -26,46Z',s<0?'#ffb04d':'#7fb4ff',s<0?'#b46a12':'#2f5db8',6),s*-14)).join('')+at(0,16,2,pf('M0,17 C-30,-5 -16,-26 0,-10 C16,-26 30,-5 0,17Z','#fff'))+at(0,16,1.55,pf('M0,17 C-30,-5 -16,-26 0,-10 C16,-26 30,-5 0,17Z','#ef5f86')),
+ hourglass:()=>O('M-36,-52 H36 C36,-16 10,-10 10,0 C10,10 36,16 36,52 H-36 C-36,16 -10,10 -10,0 C-10,-10 -36,-16 -36,-52Z','#eef8ff','#7f9cc4',6)+pf('M-26,-28 H26 C20,-14 4,-10 0,0 C-4,-10 -20,-14 -26,-28Z M-30,46 C-26,28 -10,24 0,20 C10,24 26,28 30,46Z','#ffb71f')+box(-48,-66,96,17,'#a5743f','#6d4629',7)+box(-48,49,96,17,'#a5743f','#6d4629',7),
+ scales:()=>box(-7,-52,14,100,'#d9a22a','#8f6410',5)+box(-36,46,72,16,'#d9a22a','#8f6410',7)+L('M-52,-40 H52','#8f6410',15)+L('M-52,-40 H52','#ffd34d',7)+dot(0,-54,10,'#ffd34d','#8f6410',5)+[-46,46].map(x=>L(`M${x},-36 L${x-22},8 M${x},-36 L${x+22},8`,'#8f6410',5)+O(`M${x-28},8 H${x+28} Q${x+22},34 ${x},34 Q${x-22},34 ${x-28},8Z`,'#ffd34d','#8f6410')).join(''),
+ medal:()=>O('M-40,-66 H-8 L10,-10 L-14,4Z','#5b8def','#2f5db8')+O('M40,-66 H8 L-10,-10 L14,4Z','#e5564f','#a5322f')+dot(0,26,38,'#ffd34d','#b9800f',7)+at(0,26,.42,O('M0,-66 L19,-24 L66,-20 L31,11 L42,58 L0,33 L-42,58 L-31,11 L-66,-20 L-19,-24Z','#fff3c4','none',0)),
+ level:()=>dot(0,-50,13,'none','#1f6f59',14)+dot(0,-50,13,'none','#5cc6a8',6)+dot(0,14,48,'#5cc6a8','#1f6f59',8)+at(0,8,2.1,print(0,0,1)),
+ check:()=>dot(0,0,60,'#3fae6a','#1f7a45',7)+L('M-28,2 L-8,24 L30,-20','#fff',17),
+ plus:()=>dot(0,0,60,'#7a5fe0','#4b369f',7)+L('M0,-30 V30 M-30,0 H30','#fff',17),
+ dice:()=>at(0,0,1,box(-50,-50,100,100,'#fff','#5a6b9a',22,8)+[[-24,-24],[24,-24],[0,0],[-24,24],[24,24]].map(([x,y])=>dot(x,y,10.5,'#e2445c')).join(''),12),
+ undo:()=>dot(0,0,60,'#4f8fd9','#2a5c9a',7)+L('M-22,-14 H8 A21,21 0 0 1 8,28 H-14','#fff',14)+O('M-16,-40 V12 L-44,-14Z','#fff','#fff',5),
+ pencil:()=>at(0,0,1,box(-17,-40,34,80,'#ffc53d','#a8730c',2,6)+O('M-17,-40 V-56 Q-17,-68 -5,-68 H5 Q17,-68 17,-56 V-40Z','#ff8fa9','#a8730c',6)+O('M-17,40 H17 L0,74Z','#f3dcc0','#a8730c',6)+pf('M-7,60 H7 L0,74Z','#3a2a22'),38),
+ protein:()=>O('M-52,6 C-64,-46 -12,-72 22,-56 C58,-54 72,-12 54,18 C44,58 -8,64 -28,44 C-46,42 -54,26 -52,6Z','#fff','#a9b6cc',6)+dot(4,-4,24,'#ffc53d','#e09a1c',5)+L('M-8,-12 Q-4,-20 4,-20','#fff3c4',6),
+ vegetables:()=>carrot(0,2,1.75,28),
+ fruit:()=>apple(0,4,2.5),
+ grains:()=>O('M-54,58 V-6 C-84,-20 -70,-62 -32,-60 H32 C70,-62 84,-20 54,-6 V58 Q54,62 48,62 H-48 Q-54,62 -54,58Z','#c98544','#8a5428',6)+O('M-40,48 V-14 C-62,-22 -50,-46 -28,-46 H28 C50,-46 62,-22 40,-14 V48Z','#f3d3a0','none',0),
+ dairy:()=>O('M-66,20 L30,-46 Q62,-34 66,20Z','#ffe08a','#d39a1e',6)+O('M-66,20 H66 V52 Q66,58 60,58 H-60 Q-66,58 -66,52Z','#ffd04d','#d39a1e',6)+dot(-32,40,9,'#e0a92a')+dot(12,36,12,'#e0a92a')+dot(44,46,7,'#e0a92a')+dot(22,-10,9,'#e0a92a'),
+ water:()=>O('M-40,-56 H40 L30,54 Q28,62 20,62 H-20 Q-28,62 -30,54Z','#f2fbff','#5b8fc4',6)+pf('M-34,-22 Q-16,-32 0,-22 T34,-22 L27,54 Q26,57 20,57 H-20 Q-26,57 -27,54Z','#62b8f0')+L('M-18,-6 L-14,36','#d6f1ff',7),
  bowl:()=>[[-30,-18],[-10,-26],[12,-24],[32,-18],[0,-12],[-20,-10],[22,-10]].map(([x,y])=>dot(x,y,11,'#a8673a','#7a4522',3)).join('')+O('M-60,-10 H60 L76,44 Q0,58 -76,44Z','#5b8def','#2f5db8',6)+at(0,22,.24,`<path d="M-52,-13 H52 C48,-34 78,-42 84,-22 C104,-22 104,6 84,4 C92,24 62,38 52,15 H-52 C-62,38 -92,24 -84,4 C-104,6 -104,-22 -84,-22 C-78,-42 -48,-34 -52,-13Z" fill="#fff"/>`),
  mug:()=>L('M-14,-52 q-10,-12 0,-24 M12,-52 q-10,-12 0,-24','#fff',6)+L('M36,-14 C70,-20 70,30 32,26','#e5564f',11)+O('M-42,-34 H42 V34 Q42,50 26,50 H-26 Q-42,50 -42,34Z','#ff8f7f','#a5322f')+oval(0,-34,42,10,'#7a4a2b','#a5322f')+at(0,10,1,pf('M0,17 C-30,-5 -16,-26 0,-10 C16,-26 30,-5 0,17Z','#fff')),
  suitcase:()=>L('M-22,-38 V-62 H22 V-38','#6d4629',9)+box(-68,-40,136,94,'#e0955a','#8a5428',12,6)+box(-46,-40,13,94,'#8a5428')+box(33,-40,13,94,'#8a5428')+at(0,8,1.1,pf('M0,17 C-30,-5 -16,-26 0,-10 C16,-26 30,-5 0,17Z','#fff')),
@@ -79,3 +96,13 @@ Object.assign(THINGS,{
 // a white die-cut edge, so black ears show on dark mode and white fur on light mode
 export const cut=(t,r)=>`<filter id="cut" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur in="SourceAlpha" stdDeviation="${r/2}"/><feComponentTransfer><feFuncA type="linear" slope="14" intercept="-.6"/></feComponentTransfer><feComposite in2="SourceAlpha" operator="over" result="edge"/><feFlood flood-color="#fff"/><feComposite in2="edge" operator="in"/><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter><g filter="url(#cut)">${t}</g>`;
 export const zs=(x,y,k,n=2)=>[[0,0,1],[58,-56,1.4]].slice(0,n).map(([dx,dy,s])=>path(`M0,0 H34 V9 L15,31 H35 V42 H-2 V33 L18,11 H0Z`,'#5f6fc4','none',0).replace('<path',`<path transform="translate(${x+dx*k},${y+dy*k}) scale(${s*k})"`)).join('');
+// one day of a week, 112 across
+export const DAYS={
+ done:oval(0,0,56,56,'#e76624')+oval(-8,-10,44,42,'#f0813f')+print(0,-6,2.5),
+ planned:oval(0,0,52,52,'none','#e76624',7)+print(0,-6,2.3).replaceAll('#fff','#e76624'),
+ rest:oval(0,0,56,56,'#3f7f78')+oval(0,20,38,15,'#a9ded2')+oval(0,14,26,9,'#d8f5ec')+zs(-14,-34,.75,1).replace('#5f6fc4','#fff'),
+ away:oval(0,0,56,56,'#5a4f86')+box(-30,-16,60,46,'#cbbcf5','none',9)+st('M-12,-18 V-28 H12 V-18','#cbbcf5',7)+st('M-14,-14 V28 M14,-14 V28','#5a4f86',5),
+ quiet:oval(0,0,56,56,'#3b322e')+pf('M12,-30 A32,32 0 1 0 30,14 A27,27 0 0 1 12,-30Z','#a8968a'),
+ next:oval(0,0,52,52,'none','#5b4e47',6),
+ none:oval(0,0,12,12,'#4a3f39'),
+};

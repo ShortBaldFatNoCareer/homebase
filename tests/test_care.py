@@ -15,8 +15,8 @@ def test_summary_shows_who_and_when_and_stays_neutral(conn, now):
     care.log(conn, "walk", ANN, morning.replace(hour=8), together=True)
     care.log(conn, "fed", BEN, morning.replace(hour=17, minute=40))
     assert care.day_lines(conn, now.date()) == [
-        "🍽️ Fed 7:10 AM (Ann), 5:40 PM (Ben)", "🦮 Walked 8:10 AM (Ann and Ben)"]
-    assert wilson.summary(conn, now.date())[1].startswith("🍽️ Fed")
+        "🥣 Fed 7:10 AM (Ann), 5:40 PM (Ben)", "🦮 Walked 8:10 AM (Ann and Ben)"]
+    assert wilson.summary(conn, now.date())[1].startswith("🥣 Fed")
 
 
 def test_second_meal_within_four_hours_needs_a_yes(conn, now):
