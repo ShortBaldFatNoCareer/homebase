@@ -26,6 +26,9 @@ def is_png(buffer):
     (charts.weight_trend, []),
     (charts.weight_trend, [(DAY, 180.0)]),
     (charts.weight_trend, [(DAY, 180.0), (DAY + timedelta(1), 180.0)]),
+    (charts.food_week, {}),
+    (charts.food_week, {DAY + timedelta(i): {"Fruit": False} for i in range(7)}),
+    (charts.food_week, {DAY + timedelta(i): {"Fruit": True, LONG: i == 2} for i in range(7)}),
     (charts.project_progress, []),
     (charts.project_progress, [(LONG, 0, 0)] * 25),
     (charts.earnings_mix, {}),
@@ -45,6 +48,15 @@ def test_the_month_draws_any_title(title):
     with warnings.catch_warnings():
         warnings.simplefilter("error", UserWarning)  # missing glyphs
         assert is_png(charts.month("January 2027", first, 4, DAY, items))
+
+
+@pytest.mark.parametrize("name", ["Goblet squat", LONG, "", "🏋️", "寿司", "$x^2$", "\\frac{", "_snake_"])
+@pytest.mark.parametrize("unit,points", [
+    ("lb", []), ("lb", [(DAY, 22.5)]), ("reps", [(DAY + timedelta(i), i % 7 + 1) for i in range(200)]), ("sec", [(DAY, 600)]), ("min", [(DAY, 1), (DAY + timedelta(900), 300)])])
+def test_an_exercise_draws_under_any_name(name, unit, points):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)
+        assert is_png(charts.exercise_trend(name, unit, points))
 
 
 def test_targets():
