@@ -22,6 +22,7 @@ FORMAT = "v2"  # the dashboard was an embed before this; a message can't change 
 ASSETS = Path(__file__).parent / "assets"
 ART = {  # name -> (file, what it shows). For the moments that deserve one, so that they stay special.
     "allclear": ("scenes/allclear.png", "Wilson resting on a picnic blanket"),
+    "bills": ("scenes/bills.png", "Wilson with an envelope"),
     "goal": ("scenes/goal.png", "Wilson on a hilltop with a paw print flag"),
     "groceries": ("scenes/groceries.png", "Wilson with the shopping"),
     "guide": ("scenes/quest.png", "Wilson with a map, ready to show you around"),
@@ -275,3 +276,18 @@ def parse_day(text: str, today: date) -> date:
         return date.fromisoformat(raw)
     except (ValueError, IndexError):
         raise UserError(f"I can't read the date \"{text}\". Try today, friday, 1/15 or 2027-01-15.") from None
+
+
+def person(bot, text: str, me: int) -> int | None:
+    """"me" or the start of a name -> that member's id; empty -> None."""
+    typed = text.casefold()
+    if not typed:
+        return None
+    if typed == "me":
+        return me
+    members = db.members(bot.conn)
+    found = ([m["user_id"] for m in members if m["name"].casefold() == typed]
+             or [m["user_id"] for m in members if m["name"].casefold().startswith(typed)])
+    if len(found) != 1:
+        raise UserError(f"I don't know who \"{text}\" is. Try me, or {' or '.join(m['name'] for m in members)}.")
+    return found[0]

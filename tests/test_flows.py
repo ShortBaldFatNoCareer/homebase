@@ -483,20 +483,20 @@ async def household(fake):
 def test_setup_join_and_the_starter_button(run):
     async def scenario(bot, fake):
         setup = await fake.command(ANN, "setup")
-        assert setup.ephemeral and len(fake.channels) == 8
+        assert setup.ephemeral and len(fake.channels) == 9
         early = await fake.click(ANN, setup.messages[-1], "starter")
         assert "Join the house first" in early.text and early.ephemeral
         await fake.command(ANN, "join")
         added = await fake.command(ANN, "join", partner=BEN)
         assert "Welcome home, Ben" in added.text
-        for name in ("category", "guide", "dashboard", "calendar", "rewards", "home", "groceries", "photos"):
+        for name in ("category", "guide", "dashboard", "calendar", "bills", "rewards", "home", "groceries", "photos"):
             channel = fake.channels[int(db.get_setting(bot.conn, f"channel:{name}"))]
             allowed = {int(o["id"]) for o in channel["permission_overwrites"] if int(o["allow"]) & 1024}
             assert allowed == {APP, ANN, BEN}, name
         done = await fake.click(ANN, setup.messages[-1], "starter")
         assert "are in" in done.text
         again = await fake.command(BEN, "setup", manage=True)
-        assert "ready" in again.text and len(fake.channels) == 8
+        assert "ready" in again.text and len(fake.channels) == 9
 
     run(scenario)
 
@@ -628,12 +628,12 @@ def test_bills_paid_and_reminders(run):
         reminders = {m["content"]: m for m in fake.in_channel("home")}
         rent = next(m for text, m in reminders.items() if "Rent" in text)
         net = next(m for text, m in reminders.items() if "Net" in text)
-        paid = await fake.click(BEN, rent, "Paid")
+        paid = await fake.submit(BEN, await fake.click(BEN, rent, "Paid"), "1200", "")
         assert "paid" in paid.text
         assert not rent["flags"] & 4096 and not net["flags"] & 4096  # bills always buzz, payer or not
         await fake.click(BEN, paid.messages[-1], "Undo")
         opened = await fake.click(ANN, net, "Paid")
-        assert "60.00" in (await fake.submit(ANN, opened, "61")).text.replace("61.00", "60.00")
+        assert "60.00" in (await fake.submit(ANN, opened, "61", "me")).text.replace("61.00", "60.00")
         choice = (await fake.suggest(ANN, "bill paid", "bill"))[0]["value"]
         await fake.command(ANN, "bill paid", bill=choice)
         await fake.suggest(ANN, "bill edit", "category")
@@ -916,10 +916,10 @@ def test_dashboard_buttons_leave_nothing_in_wilsons_room(run):
 
         stale = board
         net = await fake.click(ANN, board, "Paid")
-        assert (await fake.submit(ANN, net, "61.50")).ephemeral
+        assert (await fake.submit(ANN, net, "61.50", "me")).ephemeral
         assert "Net paid: $61.50 by Ann" in fake.in_channel("home")[-1]["content"]
         board = await redraw(bot, fake)
-        rent = await fake.click(BEN, board, "Paid")
+        rent = await fake.submit(BEN, await fake.click(BEN, board, "Paid"), "$1,200.00", "me")
         paid = fake.in_channel("home")[-1]
         assert rent.ephemeral and "Rent paid: $1,200.00 by Ben" in paid["content"]
         twice = await fake.click(ANN, stale, "Paid")
@@ -929,7 +929,7 @@ def test_dashboard_buttons_leave_nothing_in_wilsons_room(run):
         board = await redraw(bot, fake)
         assert "Rent $1,200.00, due today" in shown(board)
         fake.fail_posts = True  # the answer, and so its Undo, stays with whoever tapped
-        rent = await fake.click(BEN, board, "Paid")
+        rent = await fake.submit(BEN, await fake.click(BEN, board, "Paid"), "$1,200.00", "me")
         fake.fail_posts = False
         await fake.click(BEN, rent.messages[-1], "Undo")
         assert "open again" in rent.messages[-1]["content"]
@@ -1618,6 +1618,142 @@ def test_start_here_explains_the_server_with_buttons_that_exist(run):
     run(scenario)
 
 
+# ---- the bills room
+async def money(bot, fake):
+    await bot.get_cog("BillsRoom").refresh()
+    message, = fake.in_channel("bills")
+    return message
+
+
+def test_bills_are_split_and_settled_in_one_total(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn = bot.conn
+
+        def home():
+            return fake.in_channel("home")[-1]["content"]
+
+        empty = await money(bot, fake)
+        assert empty["pinned"] and "You two are even" in shown(empty) and labels(empty) == ["Add a bill"]
+        for name, amount, split in (("Rent", "1000", ""), ("Power", "100", "ben 30%"), ("Phone", "50.01", "me")):
+            assert (await fake.submit(ANN, await fake.click(ANN, empty, "Add a bill"), name, amount, "today", "", split)).ephemeral
+        board = await money(bot, fake)
+        assert "Ann 70%, Ben 30%" in shown(board) and "Ann 100%, Ben 0%" in shown(board) and "half each" in shown(board)
+
+        async def pay(uid, name, amount, who):
+            row = next(r for r in bills.open_instances(conn) if r["name"] == name)
+            form = await fake.click(uid, await money(bot, fake), f"hb:bill:paid:{row['bill_id']}:{row['id']}:{row['rev']}")
+            return await fake.submit(uid, form, amount, who)
+
+        await pay(ANN, "Rent", "1000", "me")
+        assert "Rent paid: $1,000.00 by Ann. Ben's part is $500.00." in home() and "Ben owes Ann **$500.00**" in home()
+        await pay(ANN, "Power", "120", "ben")  # Ann taps for Ben: her part is 70%
+        assert "by Ben. Ann's part is $84.00" in home() and "Ben owes Ann **$416.00**" in home()
+        undo = fake.in_channel("home")[-1]
+        await pay(BEN, "Phone", "50.01", "")  # all Ann's
+        assert "Ben owes Ann **$365.99**" in home() and "Ben owes Ann **$365.99**" in shown(await redraw(bot, fake))
+        await fake.click(ANN, undo, "Undo")
+        assert "Ben owes Ann **$449.99**" in undo["content"]
+
+        bills.edit(conn, next(r["bill_id"] for r in bills.open_instances(conn) if r["name"] == "Rent"), bot.today(), split=(ANN, 100))
+        board = await money(bot, fake)
+        assert "Ben owes Ann **$449.99**" in shown(board)  # what was paid keeps the split it had
+        form = await fake.click(BEN, board, "Paid back")
+        assert form.callback["data"]["components"][0]["components"][0]["value"] == "$449.99"
+        assert "up to $449.99" in (await fake.submit(BEN, form, "500")).text
+        await fake.submit(ANN, await fake.click(ANN, board, "Paid back"), "49.99")
+        assert "Ben paid Ann back $49.99" in home() and "Ben owes Ann **$400.00**" in home()
+        part, both = fake.in_channel("home")[-1], [await fake.click(uid, board, "Paid back") for uid in (ANN, BEN)]
+        await fake.submit(ANN, both[0], "400")
+        assert "you two are even" in home()
+        assert "settled already" in (await fake.submit(BEN, both[1], "400")).text
+        board = await money(bot, fake)
+        assert "Paid back" not in labels(board) and "You two are even" in shown(board) and "Ben paid Phone" in shown(board)
+        twice = copy.deepcopy(part)
+        await fake.click(BEN, part, "Undo")
+        assert "Ben owes Ann **$49.99**" in part["content"] and "already undone" in (await fake.click(BEN, twice, "Undo")).text
+        fake.clock[0] += timedelta(hours=49)
+        assert "48 hours" in (await fake.click(BEN, fake.in_channel("home")[-1], "Undo")).text
+
+    run(scenario)
+
+
+def test_bills_change_from_their_room(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "bill add", name="Rent", amount="1000", due="1/31", split="ben 60")
+        board = await money(bot, fake)
+
+        async def opened():
+            asked = (await fake.click(ANN, board, "Change or remove")).messages[-1]
+            await fake.click(ANN, asked, 3, values=[fake.button(asked, 3)["options"][0]["value"]])
+            return asked, await fake.click(ANN, asked, "Change")
+
+        card, form = await opened()
+        filled = [row["components"][0].get("value") for row in form.callback["data"]["components"]]
+        assert filled == ["Rent", "$1,000.00", "1/31/2027", "every month", "Ben 60%"]
+        assert "Nothing was changed" in (await fake.submit(ANN, form, *filled)).text
+        await fake.submit(ANN, (await opened())[1], "Rent", "1100", "1/31/2027", "every month", "")
+        row, = bills.open_instances(bot.conn)
+        assert (row["cents"], row["split_user"], row["due"]) == (110000, None, "2027-01-31")
+        await fake.submit(ANN, (await opened())[1], "Rent", "$1,100.00", "2/3/2027", "every month", "")
+        assert "monthly on day 3, next due Wed Feb 3, half each" in fake.in_channel("home")[-1]["content"]
+        for wrong in ("ben 120", "sam"):
+            assert "Try again" in labels((await fake.submit(ANN, (await opened())[1], *filled[:4], wrong)).messages[-1])
+        await fake.click(ANN, card, "Remove")
+        await fake.click(ANN, card, "Yes")
+        assert not bills.open_instances(bot.conn) and "Removed **Rent**" in fake.in_channel("home")[-1]["content"]
+        assert "no bill to change" in (await fake.click(ANN, board, "Change or remove")).text
+
+    run(scenario)
+
+
+def test_a_paid_form_left_open_pays_only_its_own_bill(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        rent = bills.add(bot.conn, "Rent", 100000, "monthly:13", bot.today())
+        first, = bills.open_instances(bot.conn)
+        bills.pay(bot.conn, first["id"], 0, ANN, None, bot.now())
+        form = await fake.click(BEN, await money(bot, fake), "Paid")  # next month's
+        bills.unpay(bot.conn, first["id"], bot.now())
+        gum = bills.add(bot.conn, "Gum", 200, "once", bot.today())  # gets the id the undo freed
+        assert "already taken care of" in (await fake.submit(BEN, form, "1000", "me")).text and bills.owed(bot.conn) is None
+        row = next(r for r in bills.open_instances(bot.conn) if r["bill_id"] == gum)
+        paid = bills.pay(bot.conn, row["id"], row["rev"], ANN, None, bot.now())
+        bills.remove(bot.conn, gum)
+        assert bills.owed(bot.conn) == (BEN, ANN, 100)
+        bills.unpay(bot.conn, paid["id"], bot.now())  # a mistake can be undone after the bill is gone, and it stays gone
+        assert bills.owed(bot.conn) is None and [r["bill_id"] for r in bills.open_instances(bot.conn)] == [rent]
+
+    run(scenario)
+
+
+def test_the_bills_room_at_its_fullest(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        for n in range(12):
+            bills.add(bot.conn, f"{n:02}" + "_" * 58, 99999999, "monthly:13", bot.today(), split=(ANN, 33), autopay=True)
+        for row in bills.open_instances(bot.conn)[:6]:
+            bills.pay(bot.conn, row["id"], row["rev"], ANN, None, bot.now())
+        board = await money(bot, fake)  # the fake enforces 40 components and 4000 characters
+        assert labels(board) == ["Paid"] * 8 + ["Add a bill", "Paid back", "Change or remove"] and "4 more" in shown(board)
+
+    run(scenario)
+
+
+def test_nobody_owes_anything_while_living_alone(run):
+    async def scenario(bot, fake):
+        await fake.command(ANN, "setup")
+        await fake.command(ANN, "join")
+        await fake.command(ANN, "bill add", name="Rent", amount="1000", due="today")
+        paid = await fake.submit(ANN, await fake.click(ANN, await money(bot, fake), "Paid"), "1000", "me")
+        assert "⚖️" not in fake.in_channel("home")[-1]["content"] + shown(await money(bot, fake)) and paid.ephemeral
+        await fake.command(ANN, "join", partner=BEN)
+        assert bills.owed(bot.conn) is None
+
+    run(scenario)
+
+
 # ---- the rewards room
 async def rewards(bot, fake):
     await bot.get_cog("Rewards").refresh()
@@ -1868,7 +2004,7 @@ def rooms(fake):
     return [c["name"].partition("・")[2] for c in sorted(fake.channels.values(), key=lambda c: (c["position"], int(c["id"]))) if c["type"] == 0]
 
 
-@pytest.mark.parametrize("new", ["guide", "calendar", "rewards"])
+@pytest.mark.parametrize("new", ["guide", "calendar", "bills", "rewards"])
 def test_a_house_from_before_a_room_gets_it_once(run, new):
     async def scenario(bot, fake):
         home, make = bot.get_cog("Household"), bot.http.request
@@ -1877,7 +2013,7 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         await household(fake)
         every = rooms(fake)
         lose_room(bot, fake, new, forget=True)
-        assert len(rooms(fake)) == 6 and (new != "calendar" or "Add something in #calendar" in shown(await redraw(bot, fake)))
+        assert len(rooms(fake)) == 7 and (new != "calendar" or "Add something in #calendar" in shown(await redraw(bot, fake)))
         overwrites = copy.deepcopy([c["permission_overwrites"] for c in fake.channels.values()])
 
         async def refuse(route, **kwargs):
@@ -1888,11 +2024,11 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         bot.http.request = refuse
         await home.on_ready()  # only logged
         bot.http.request = make
-        assert len(rooms(fake)) == 6 and bot.where(new) == f"#{new}"
+        assert len(rooms(fake)) == 7 and bot.where(new) == f"#{new}"
 
         await asyncio.gather(home.on_ready(), fake.command(ANN, "setup"), home.on_ready())
         await home.on_ready()
-        assert rooms(fake) == every == ["start-here", "today", "calendar", "rewards", "chat", "groceries", "photos"]
+        assert rooms(fake) == every == ["start-here", "today", "calendar", "bills", "rewards", "chat", "groceries", "photos"]
         room = fake.channels[int(db.get_setting(bot.conn, f"channel:{new}"))]
         assert room["topic"] == household_cog.LOOKS[new][1]
         access = {int(o["id"]): int(o["allow"]) for o in room["permission_overwrites"]}
@@ -1904,7 +2040,7 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         for name in ("calendar", "photos"):
             lose_room(bot, fake, name, forget=False)
         await home.on_ready()
-        assert len(rooms(fake)) == 5  # someone deleted these
+        assert len(rooms(fake)) == 6  # someone deleted these
         bot.conn.execute("DELETE FROM settings WHERE key='calendar:message'")  # and started over
         await fake.command(ANN, "setup")
         assert rooms(fake) == every
@@ -1944,7 +2080,7 @@ def test_a_room_made_just_before_a_crash_is_not_made_again(run):
         await household(fake)
         bot.conn.execute("DELETE FROM settings WHERE key='channel:calendar'")
         await bot.get_cog("Household").on_ready()
-        assert len(rooms(fake)) == 7 and bot.home_channel("calendar")
+        assert len(rooms(fake)) == 8 and bot.home_channel("calendar")
 
     run(scenario)
 

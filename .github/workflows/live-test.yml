@@ -1,14 +1,22 @@
 # Tries every feature in temporary rooms on the real Discord server, then deletes them. Started by hand.
+# On a branch, unfinished work may well fail, and GitHub would email the owner each time. There the result is the "live-test" mark
+# on the commit, red or green, and it has to be green to merge. On main a failure fails the run, and is worth an email.
 name: live test
 on: workflow_dispatch
 permissions:
   contents: read
+  statuses: write
 concurrency: live-test
 jobs:
   live:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      MARK: gh api repos/${{ github.repository }}/statuses/${{ github.sha }} -f context=live-test --silent
+        -f target_url=${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - run: $MARK -f state=pending
+        env: {GH_TOKEN: "${{ github.token }}"}
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -16,6 +24,11 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements-dev.txt
       - run: python -m tests.live
+        id: live
+        continue-on-error: ${{ github.ref != 'refs/heads/main' }}
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           GUILD_ID: ${{ secrets.GUILD_ID }}
+      - if: always()
+        run: $MARK -f state=${{ steps.live.outcome == 'success' && 'success' || 'failure' }}
+        env: {GH_TOKEN: "${{ github.token }}"}

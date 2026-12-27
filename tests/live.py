@@ -280,15 +280,15 @@ async def add_menu(bot, live):
     menu = (await live.click(BEN, board, "Add")).messages[-1]
     for button, values in (("Chore", ("Feed the plants", "mondays and thursdays", "", "take turns")),
                            ("Dinner", ("Tacos", "", "me")), ("Groceries", ("milk, bread",)),
-                           ("Event", ("Vet", "tomorrow", "3pm", "Main St", "every week")), ("Bill", ("Water", "$40", "tomorrow", "")),
+                           ("Event", ("Vet", "tomorrow", "3pm", "Main St", "every week")), ("Bill", ("Water", "$40", "tomorrow", "", "")),
                            ("Project task", ("Shed", "Sweep", ""))):
         await live.submit(BEN, await live.click(BEN, menu, button), *values)
     picking = await live.click(BEN, menu, "Project task")
     project = live.button(picking.messages[-1], 3)["options"][0]["value"]
     await live.submit(BEN, await live.click(BEN, picking.messages[-1], 3, values=[project]), "Paint", "5")
-    bad = await live.submit(BEN, await live.click(BEN, menu, "Bill"), "Gas", "lots", "friday", "")
+    bad = await live.submit(BEN, await live.click(BEN, menu, "Bill"), "Gas", "lots", "friday", "", "")
     live.was_refused()
-    await live.submit(BEN, await live.click(BEN, bad.messages[-1], "Try again"), "Gas", "30", "friday", "")
+    await live.submit(BEN, await live.click(BEN, bad.messages[-1], "Try again"), "Gas", "30", "friday", "", "")
 
 
 @step
@@ -405,11 +405,26 @@ async def bills(bot, live):
     await bot.get_cog("Bills").remind(bot.today())
     rent = next(m for m in live.in_channel("home") if "Rent test" in m["content"] and m["components"])
     net = next(m for m in live.in_channel("home") if "Net test" in m["content"] and m["components"])
-    paid = await live.click(BEN, rent, "Paid")
+    paid = await live.submit(BEN, await live.click(BEN, rent, "Paid"), "1200", "me")
     await live.click(BEN, paid.messages[-1], "Undo")
-    await live.submit(ANN, await live.click(ANN, net, "Paid"), "61")
+    await live.submit(ANN, await live.click(ANN, net, "Paid"), "61", "me")
     await live.command(ANN, "bill paid", bill=await pick(live, "bill paid", "bill", "Rent test"))
     await live.command(ANN, "bill list")
+    await bot.get_cog("BillsRoom").refresh()
+    board = live.in_channel("bills")[0]
+    assert "Ben owes Ann" in shown(board)
+    await live.submit(ANN, await live.click(ANN, board, "Add a bill"), "Split test", "10", "friday", "", "me 60")
+    await live.submit(BEN, await live.click(BEN, board, "Paid back"), "5")
+    await live.click(BEN, live.in_channel("home")[-1], "Undo")
+    await live.submit(BEN, await live.command(BEN, "bill payback"), "5")
+    asked = (await live.click(ANN, board, "Change or remove")).messages[-1]
+    await live.click(ANN, asked, 3, values=[next(o["value"] for o in live.button(asked, 3)["options"] if o["label"] == "Split test")])
+    form = await live.click(ANN, asked, "Change")
+    boxes = [row["components"][0].get("value") for row in form.callback["data"]["components"]]
+    await live.submit(ANN, form, *boxes[:4], "")
+    await live.click(ANN, asked, "Remove")
+    await live.click(ANN, asked, "Yes")
+    await bot.get_cog("BillsRoom").refresh()
     await live.command(ANN, "bill chart")
     await live.command(ANN, "bill edit", bill=await pick(live, "bill edit", "bill", "Water"), amount="45")
     await live.command(ANN, "bill skip", bill=await pick(live, "bill skip", "bill", "Water"))
@@ -432,7 +447,7 @@ async def new_rooms_on_an_older_server(bot, live):
     """A house set up before there was a calendar or a guide gets each room once, in its place."""
     guild = bot.get_guild(bot.cfg.guild_id)
     wanted = [household.LOOKS[name][0] for name in CHANNELS]
-    for name in ("calendar", "guide", "rewards"):
+    for name in ("calendar", "guide", "bills", "rewards"):
         cid = int(db.get_setting(bot.conn, f"channel:{name}"))
         await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=cid))
         guild._channels.pop(cid)

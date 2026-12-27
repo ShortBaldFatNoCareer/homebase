@@ -34,7 +34,7 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 **5. In Discord**
 1. `/join` to add yourself, then `/join partner:@them`.
-2. `/setup` creates #📖・start-here (how it works and the house rules), #✅・today (the dashboard), #📅・calendar, #🎁・rewards, #💬・chat, #🛒・groceries and #📸・photos, visible to the two of you.
+2. `/setup` creates #📖・start-here (how it works and the house rules), #✅・today (the dashboard), #📅・calendar, #🧾・bills, #🎁・rewards, #💬・chat, #🛒・groceries and #📸・photos, visible to the two of you.
 3. Press **Load starter chores and rewards**, or start from scratch.
 
 ## Everyday use
@@ -50,7 +50,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout**, or `/fit log` |
-| Bills | **✅ Paid** on the day it's due, or `/bill add`, `/bill paid`, `/bill chart` |
+| Bills | **✅ Paid** in #🧾・bills: how much, and who paid. **💸 Paid back** settles what one owes the other. Or `/bill add`, `/bill paid`, `/bill payback`, `/bill chart` |
 | Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
 | Projects | **☰ More** > Projects, or `/project new`, `/project task`, `/project view` |
 | Photos | **📷 Add a photo** in #📸・photos, or `/photo add`, `/photo browse` |
