@@ -47,7 +47,7 @@ What you add, change or remove is told in the living room, and Discord's own Eve
 | When | What happens |
 |---|---|
 | 8 AM | Wilson says good morning with a real photo of himself, today's list, any note your partner left you, and where he went in his dream |
-| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks when your partner did something |
+| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks when your partner did something. The last chore of the day gets a picnic, and a new level a happy dance |
 | When plans change | Tap Add event or Change in the calendar room. An hour before anything with a time, you both get a reminder |
 | Evening | A quiet reminder if Wilson's dinner isn't logged. Stuck on dinner? ☰ More > Wilson picks dinner |
 | 9 PM | He curls up: what you got done together, what's on tomorrow, goodnight |

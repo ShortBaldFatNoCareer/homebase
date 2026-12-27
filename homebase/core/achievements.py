@@ -41,11 +41,11 @@ def _met(conn, user_id: int, today: date) -> set[str]:
     return {code for code, met in checks.items() if met}
 
 
-def check(conn, user_id: int, today: date) -> list[tuple[str, str]]:
-    """Newly earned (title, description). Recorded, so each comes back once and is never taken away."""
+def check(conn, user_id: int, today: date) -> list[str]:
+    """Codes of what is newly earned. Recorded, so each comes back once and is never taken away."""
     with db.tx(conn):
         met = _met(conn, user_id, today)
-        return [ACHIEVEMENTS[code] for code in ACHIEVEMENTS if code in met and conn.execute(
+        return [code for code in ACHIEVEMENTS if code in met and conn.execute(
             "INSERT OR IGNORE INTO achievements VALUES(?,?,?)", (user_id, code, today.isoformat())).rowcount]
 
 

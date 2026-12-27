@@ -104,8 +104,7 @@ def test_goal_caps_reaches_and_is_announced(conn, now):
     assert points.balance(conn, BEN) == 400 and store.active_goal(conn) is None
     with pytest.raises(UserError):
         store.cancel_goal(conn, now)
-    titles = [t for t, _ in achievements.check(conn, BEN, now.date())]
-    assert "🎯 Goal reached" in titles
+    assert "goal" in achievements.check(conn, BEN, now.date())
     assert achievements.check(conn, BEN, now.date()) == []
 
 

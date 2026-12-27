@@ -10,7 +10,7 @@ from discord.ext import commands
 
 from .. import ui
 from ..bot import BOARDS, CHANNELS, HomebaseBot
-from ..core import achievements, away, chores, db, household, points, store, wilson
+from ..core import achievements, away, chores, db, household, points, store
 from ..core.errors import UserError
 from .quick import AddButton, Field, Form, HelpButton, QuickModal
 
@@ -38,9 +38,11 @@ async def announce(bot: HomebaseBot, user_id: int) -> None:
         # the stored level only rises, so undo and redo can't announce it twice
         if level > int(db.get_setting(bot.conn, f"level:{user_id}", "1")):
             db.set_setting(bot.conn, f"level:{user_id}", level)
-            await bot.post("home", f"🆙 {name} reached level {level}!")
-        for title, description in achievements.check(bot.conn, user_id, bot.today()):
-            await bot.post("home", f"🏅 {name} earned **{title}**. {description}")
+            await bot.post("home", f"🆙 {name} reached level {level}!", file=ui.art("celebrate"))
+        for code in achievements.check(bot.conn, user_id, bot.today()):
+            title, description = achievements.ACHIEVEMENTS[code]
+            badge = discord.File(ui.ASSETS / "badges" / f"{code}.png", description=f"A badge: {title}")
+            await bot.post("home", f"🏅 {name} earned **{title}**. {description}", file=badge)
     except Exception:
         log.exception("could not announce progress")
 
@@ -125,7 +127,6 @@ async def welcome(bot: HomebaseBot, channel: discord.TextChannel) -> None:
             "Tap **➕ Add** to put in a chore, dinner, shopping, an event, a bill or a project task.\n"
             f"Tick things off in {bot.where('dashboard')} to earn points.\n"
             "The more you two get done, the livelier Wilson gets. **❓ Help** shows the rest.")
-    picture = discord.File(wilson.picture("happy", wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
     try:
         if old := db.get_setting(bot.conn, "welcome:message"):
             try:
@@ -133,7 +134,7 @@ async def welcome(bot: HomebaseBot, channel: discord.TextChannel) -> None:
                 return
             except discord.NotFound:
                 pass
-        message = await channel.send(text, file=picture, view=ui.persistent(AddButton(), HelpButton()))
+        message = await channel.send(text, file=ui.art("welcome"), view=ui.persistent(AddButton(), HelpButton()))
         db.set_setting(bot.conn, "welcome:message", message.id)
         await message.pin()
     except discord.HTTPException:
@@ -161,7 +162,7 @@ async def join_house(interaction: discord.Interaction, person: discord.abc.User)
         note = "\nI couldn't update channel access. Run /setup to fix that."
     bot.refresh_dashboard()
     look = f" Say hi to Wilson in {bot.where('home')}." if bot.home_channel("home") else ""
-    await ui.tell_both(interaction, f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}")
+    await ui.tell_both(interaction, f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}", picture="wag")
 
 
 class SetupView(ui.GatedView):

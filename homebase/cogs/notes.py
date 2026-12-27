@@ -12,8 +12,8 @@ from ..core import db, evening, notes, thanks, wilson
 esc = discord.utils.escape_markdown
 
 
-def _picture(bot, mood: str) -> discord.File:
-    return discord.File(wilson.picture(mood, wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
+def _picture(bot) -> discord.File:
+    return discord.File(wilson.picture("happy", wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
 
 
 async def send(interaction: discord.Interaction, text: str, tomorrow: bool) -> None:
@@ -28,7 +28,7 @@ async def send(interaction: discord.Interaction, text: str, tomorrow: bool) -> N
     embed.set_footer(text=f"From {db.member_name(bot.conn, sender)}")
     embed.set_thumbnail(url="attachment://wilson.png")
     await interaction.response.defer(ephemeral=True, thinking=True)
-    if await bot.post("home", ping=[other], embed=embed, file=_picture(bot, "happy")) is None:
+    if await bot.post("home", ping=[other], embed=embed, file=_picture(bot)) is None:
         await say(interaction, ui.clip(f"Wilson couldn't get into {bot.where('home')}, so nothing was sent. Your note: {text}", 2000))
         return
     await say(interaction, f"💌 Wilson delivered your note to {bot.where('home')}.")
@@ -105,8 +105,8 @@ class Notes(commands.Cog):
             return
         embed = ui.embed("🌙 Wilson's tuck-in", "\n".join(
             [*(ui.clip(esc(r), 300) for r in rows), "", wilson.line("night", day.toordinal())]))
-        embed.set_thumbnail(url="attachment://wilson.png")
-        if await bot.post("home", embed=embed, file=_picture(bot, "sleepy")) is None and bot.home_channel("home"):
+        embed.set_image(url="attachment://night.png")
+        if await bot.post("home", embed=embed, file=ui.art("night")) is None and bot.home_channel("home"):
             raise RuntimeError("the tuck-in was not posted")  # the job runner retries
 
 

@@ -18,11 +18,12 @@ import discord
 from discord.http import Route
 from discord.webhook.async_ import AsyncWebhookAdapter
 
+from homebase import ui
 from homebase.bot import HomebaseBot
 from homebase.cogs import household
 from homebase.cogs.quick import TOPICS
 from homebase.config import Config
-from homebase.core import db, dreams, points, wilson
+from homebase.core import achievements, db, dreams, points, wilson
 from homebase.core.errors import UserError
 
 from . import test_flows
@@ -322,6 +323,9 @@ async def rewards(bot, live):
     await live.command(ANN, "store goal_create", name="Trip test", target=500)
     await live.command(ANN, "store goal_add", amount=30)
     await live.command(ANN, "store goal_cancel")
+    await live.command(ANN, "store goal_create", name="Picnic test", target=5)
+    reached = (await live.command(ANN, "store goal_add", amount=5)).messages[-1]
+    assert reached["attachments"][0]["filename"] == "goal.png"
     await live.command(ANN, "me", chart=True)
 
 
@@ -487,7 +491,8 @@ async def wilson_himself(bot, live):
 @step
 async def every_wilson_picture_uploads(bot, live):
     folder = Path(wilson.picture("happy", wilson.wearing(bot.conn, bot.today()))).parent
-    pictures = sorted(folder.glob("*.png"))
+    pictures = [*sorted(folder.glob("*.png")), *(ui.ASSETS / path for path, _ in ui.ART.values()),
+                *(ui.ASSETS / "badges" / f"{code}.png" for code in achievements.ACHIEVEMENTS)]
     channel = bot.get_channel(live.lobby)
     for start in range(0, len(pictures), 10):
         sent = await channel.send(files=[discord.File(p) for p in pictures[start:start + 10]])

@@ -15,6 +15,7 @@ from .wilson import cheer
 SCHEDULES = [("Every day", "daily"), ("Just once", "once"), ("Every 3 days", "every:3"), ("Every 2 weeks", "every:14"),
              ("Saturdays", "weekly:sat"), ("Sundays", "weekly:sun"), ("Mondays and Thursdays", "weekly:mon,thu"),
              ("Monthly on the 1st", "monthly:1")]
+LAST_ONE = "🧺 That was the last one for today!"
 
 
 def day_text(day: date, today: date) -> str:
@@ -47,23 +48,29 @@ async def celebrate(bot, user_ids) -> None:
         await announce(bot, user_id)
 
 
-async def tell(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None) -> None:
+async def tell(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None,
+               picture: str | None = None) -> None:
     """After an ephemeral defer: post to #home, or answer here if that isn't possible yet."""
-    extra = {"view": view} if view else {}
-    if await interaction.client.post("home", text, **extra):
+    def extra() -> dict:
+        return {**({"view": view} if view else {}), **({"file": ui.art(picture)} if picture else {})}
+
+    if await interaction.client.post("home", text, **extra()):
         await interaction.followup.send(f"Done, it's in {interaction.client.where('home')}.", ephemeral=True)
     else:
-        await interaction.followup.send(text, ephemeral=True, **extra)
+        await interaction.followup.send(text, ephemeral=True, **extra())
 
 
 async def finish(interaction: discord.Interaction, instance_id: int, rev: int, split: bool = False) -> None:
     bot = interaction.client
     await interaction.response.defer(ephemeral=True, thinking=True)
+    was_due = any(item["id"] == instance_id for item in chores.due(bot.conn, bot.today()))
     result = chores.complete(bot.conn, instance_id, rev, interaction.user.id, bot.now(), split)
+    last = was_due and not chores.due(bot.conn, bot.today())
     buttons = [UndoButton(instance_id, rev)]
     if not split and len(db.members(bot.conn)) == 2:
         buttons = [ThanksButton(interaction.user.id), *buttons, TogetherButton(instance_id, rev)]
-    await tell(interaction, done_text(bot, result), ui.persistent(*buttons))
+    text = done_text(bot, result) + (f"\n{LAST_ONE}" if last else "")
+    await tell(interaction, text, ui.persistent(*buttons), "allclear" if last else None)
     await celebrate(bot, result["paid"])
     bot.refresh_dashboard()
 
@@ -95,7 +102,7 @@ class UndoButton(ui.GatedButton, template=r"hb:chore:undo:(?P<id>\d+):(?P<rev>\d
         bot = interaction.client
         name = chores.undo(bot.conn, self.instance_id, bot.now(), self.rev)
         who = db.member_name(bot.conn, interaction.user.id)
-        await interaction.response.edit_message(content=f"↩️ {who} undid **{escape_markdown(name)}**.", view=None)
+        await interaction.response.edit_message(content=f"↩️ {who} undid **{escape_markdown(name)}**.", view=None, attachments=[])
         bot.refresh_dashboard()
 
 
@@ -113,8 +120,8 @@ class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?
         bot = interaction.client
         result = chores.together(bot.conn, self.instance_id, self.rev, bot.now())
         view = ui.persistent(UndoButton(self.instance_id, result["rev"]))
-        thanks = [line for line in interaction.message.content.splitlines() if line.startswith("💛 ")]
-        await interaction.response.edit_message(content="\n".join([done_text(bot, result), *thanks]), view=view)
+        kept = [line for line in interaction.message.content.splitlines() if line == LAST_ONE or line.startswith("💛 ")]
+        await interaction.response.edit_message(content="\n".join([done_text(bot, result), *kept]), view=view)
         await celebrate(bot, result["paid"])
         bot.refresh_dashboard()
 

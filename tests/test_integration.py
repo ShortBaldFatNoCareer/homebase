@@ -113,7 +113,7 @@ def test_weight_never_appears_in_shared_output(conn):
         embeds = [dashboard.digest_embed(conn, SUNDAY)]
         for final in (True, False):
             embed, files = await cog.recap_message(SUNDAY, final)
-            assert len(files) == 2
+            assert len(files) == 3
             embeds.append(embed)
         assert all(len(e) <= 6000 for e in embeds)
         return [*(e.to_dict() for e in embeds), dashboard.dashboard_view(bot, SUNDAY).to_components()]
