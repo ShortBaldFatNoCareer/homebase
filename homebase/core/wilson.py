@@ -5,7 +5,7 @@ His moods only go from cosy to delighted. No wording here may suggest he is sad,
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from . import away, clock, db, points
+from . import away, care, clock, db, points
 from .errors import UserError
 
 MOODS = (("sleepy", "Napping", 0), ("content", "Content", 20), ("happy", "Happy", 60), ("zoomies", "Zoomies!", 120))
@@ -80,6 +80,30 @@ LINES = {
         "Wilson turns three circles and settles in for the highlights.",
         "Wilson thanks the team with a gentle paw.",
         "Wilson closes the week with a contented sigh.",
+    ),
+    "walk": (
+        "Wilson trots home with his tail up and one ear inside out.",
+        "Wilson has sniffed every important lamp post. A fine walk.",
+        "Wilson comes back with news from the whole block.",
+        "Wilson shakes off, very pleased with the route.",
+        "Wilson prances through the door like he led the way. He did.",
+        "Wilson flops down happily with his tennis ball.",
+    ),
+    "fed": (
+        "Wilson licks his whiskers and gives the bowl a five star review.",
+        "Wilson's tail wags the whole way through dinner.",
+        "Wilson cleans the bowl with great care.",
+        "Wilson does a happy little hop beside his bowl.",
+        "Wilson sends his compliments to the chef.",
+        "Wilson munches, then checks your face to say thanks.",
+    ),
+    "groom": (
+        "Wilson shows off his freshly fluffed tail.",
+        "Wilson's white blaze is looking extra sharp.",
+        "Wilson shakes, fluffs up and strikes a pose.",
+        "Wilson trots about, fully aware of how handsome he is.",
+        "Wilson's long ears have never been silkier.",
+        "Wilson does a victory spin in his tidy new fluff.",
     ),
     "treat": (
         "Wilson takes the treat very gently and trots off with it.",
@@ -163,7 +187,7 @@ def summary(conn, today: date) -> list[str]:
         tail = "Running laps of pure joy"
     else:
         tail = "Enjoying a holiday snooze"
-    return [f"🐶 **Wilson: {now['label']}** · {tail}"]
+    return [f"🐶 **Wilson: {now['label']}** · {tail}", *care.day_lines(conn, today)]
 
 
 def give_treat(conn, user_id: int, now: datetime) -> int:

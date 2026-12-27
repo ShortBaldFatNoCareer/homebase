@@ -734,3 +734,54 @@ def test_setup_and_add_menu_need_no_commands(run):
         assert not bot.conn.execute("SELECT 1 FROM projects WHERE name='Shed'").fetchone()
 
     run(scenario)
+
+
+def test_wilson_care_panel_and_dinner_nudge(run):
+    async def scenario(bot, fake):
+        await household(fake)
+
+        def later(**gap):
+            fake.clock[0] += timedelta(**gap)
+
+        start = fake.clock[0]
+        for back in (3, 2, 1):
+            fake.clock[0] = start - timedelta(days=back)
+            await fake.command(ANN, "wilson walked")
+        fake.clock[0] = start.replace(hour=19, minute=30)
+        bot.jobs = [j for j in bot.jobs if j.name == "wilson_dinner"]
+        await bot.run_due_jobs(fake.clock[0])
+        nudge = fake.in_channel("home")[-1]
+        assert nudge["content"] == "🍽️ Wilson's dinner isn't logged yet"
+        assert (await fake.click(BEN, nudge, "Fed")).ephemeral
+        assert "Ben fed Wilson" in fake.in_channel("home")[-1]["content"]
+
+        seen = await fake.command(ANN, "wilson see")
+        opened = await fake.click(ANN, seen.messages[-1], "Wilson")
+        assert opened.ephemeral
+        panel = opened.messages[-1]
+        later(minutes=1)
+        await fake.click(ANN, panel, "Fed")
+        assert "Ben fed him at 7:30 PM" in panel["content"]
+        await fake.click(ANN, panel, "Yes, log it")
+        assert "Meal logged" in panel["content"] and "(Ann)" in panel["embeds"][0]["description"]
+        later(minutes=1)
+        await fake.click(ANN, panel, "We both walked")
+        walk = fake.in_channel("home")[-1]
+        assert "Ann and Ben walked Wilson. +5 pts each" in walk["content"]
+        await fake.click(BEN, walk, "Undo")
+        assert "undid Wilson's walk" in walk["content"]
+        for label in ("Walked", "Groomed", "Pet"):
+            later(minutes=1)
+            await fake.click(ANN, panel, label)
+        await fake.command(BEN, "wilson groomed")
+
+        # Outfits: preview first, no Buy button until it is affordable
+        await fake.click(ANN, panel, "Outfits")
+        await fake.click(ANN, panel, 3, values=["crown"])
+        assert panel["attachments"][0]["filename"] == "preview.png" and "to go" in panel["content"]
+        assert not any(i.get("label") == "Buy" for row in panel["components"] for i in row["components"])
+        await fake.click(ANN, panel, "Never mind")
+        assert panel["embeds"] and fake.button(panel, "Fed")
+        await fake.command(ANN, "undo")
+
+    run(scenario)

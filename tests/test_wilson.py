@@ -36,7 +36,7 @@ def test_mood_thresholds(conn, now, earned, key, next_at):
 
 def test_summary_and_vacation(conn, now):
     give(conn, now, 86)
-    assert wilson.summary(conn, now.date()) == ["🐶 **Wilson: Happy** · 34 more points today for Zoomies!"]
+    assert wilson.summary(conn, now.date()) == ["🐶 **Wilson: Happy** · 34 more points today for Zoomies!", "Not logged yet today"]
     day = now.date().isoformat()
     conn.execute("INSERT INTO away(user_id,start,end) VALUES(NULL,?,?)", (day, day))
     mood = wilson.mood(conn, now.date())
@@ -82,7 +82,7 @@ def test_outfits_are_household_owned_and_worn_one_at_a_time(conn, now):
 
 
 def test_lines_and_pictures_are_complete():
-    kinds = {"chore", "workout", "meal", "project", "reward", "morning", "recap", "treat", "pet",
+    kinds = {"chore", "workout", "meal", "project", "reward", "morning", "recap", "treat", "pet", "walk", "fed", "groom",
              *(key for key, _, _ in wilson.MOODS)}
     assert set(wilson.LINES) == kinds
     for kind, options in wilson.LINES.items():
@@ -98,12 +98,12 @@ def test_cog_loads_embed_and_buttons_round_trip(conn):
         bot = HomebaseBot(Config("x", 1, TZ, Path(":memory:")), conn=conn)
         await bot.load_extension("homebase.cogs.wilson")
         cog = bot.extensions["homebase.cogs.wilson"]
-        for button in (cog.TreatButton(), cog.PetButton()):
+        for button in (cog.TreatButton(), cog.PetButton(), cog.WilsonButton(), cog.FedButton(), cog.UndoCareButton(7)):
             template = type(button).__discord_ui_compiled_template__
             match = template.fullmatch(button.item.custom_id)
             again = await type(button).from_custom_id(None, button.item, match)
             assert again.item.custom_id == button.item.custom_id
-        assert {c.name for c in bot.tree.get_command("wilson").commands} == {"see", "treat", "pet", "shop"}
+        assert {c.name for c in bot.tree.get_command("wilson").commands} == {"see", "treat", "pet", "shop", "fed", "walked", "groomed"}
         assert len(cog.ShopView(conn).pick.options) == len(wilson.OUTFITS) + 1
         embed, file = cog.wilson_embed(bot)
         assert embed.image.url == "attachment://wilson.png" and file.filename == "wilson.png"
