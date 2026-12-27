@@ -156,7 +156,7 @@ class Meals(commands.Cog):
         for r in meals.recipes(self.bot.conn):
             count = len(json.loads(r["ingredients"]))
             link = f" <{r['link']}>" if r["link"] else ""
-            rows.append(f"• {esc(r['name'])} ({count} ingredients){link}")
+            rows.append(f"• {esc(r['name'])} ({count} ingredient{'' if count == 1 else 's'}){link}")
         await say(interaction, ephemeral=False,
                   embed=ui.embed("📖 Recipes", ui.lines(rows, 4096, "No recipes yet. Try /meal recipe_add.")))
 

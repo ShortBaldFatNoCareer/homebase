@@ -77,9 +77,10 @@ async def log_care(interaction: discord.Interaction, kind: str, *, together: boo
     else:
         await say(interaction, note)
     bot.refresh_dashboard()
-    who = " and ".join(escape_markdown(db.member_name(bot.conn, p)) for p in people)
-    await bot.post("home", f"{emoji} {who} {DID[kind]} Wilson.{earned}{cheer(kind, _seed(bot))}",
-                   view=ui.persistent(UndoCareButton(care_id)))
+    if amount:  # an unpaid extra shows on the dashboard; /undo still takes it back
+        who = " and ".join(escape_markdown(db.member_name(bot.conn, p)) for p in people)
+        await bot.post("home", f"{emoji} {who} {DID[kind]} Wilson.{earned}{cheer(kind, _seed(bot))}",
+                       view=ui.persistent(UndoCareButton(care_id)))
     for person in people:
         await announce(bot, person)
 
@@ -185,7 +186,7 @@ class Panel(ui.GatedView):
     async def groomed(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await log_care(interaction, "groom", panel=True)
 
-    @discord.ui.button(label="Treat", emoji="🦴", row=1)
+    @discord.ui.button(label=f"Treat ({wilson.TREAT_COST} pts)", emoji="🦴", row=1)
     async def give(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await treat(interaction, panel=True)
 
@@ -289,6 +290,7 @@ class ConfirmView(ui.GatedView):
         self.code, self.panel = code, panel
         if not affordable:
             self.remove_item(self.buy)
+            self.back.label = "Back"
 
     @discord.ui.button(label="Buy", style=discord.ButtonStyle.success)
     async def buy(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

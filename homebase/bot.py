@@ -98,7 +98,7 @@ class HomebaseBot(commands.Bot):
         if interaction.guild_id == self.cfg.guild_id and self.is_member(interaction.user.id):
             return True
         if interaction.type is not discord.InteractionType.autocomplete:
-            await say(interaction, "This is a private household bot. If you live here, ask to be added with /join.")
+            await say(interaction, "This is a private household bot. If you live here, ask your partner to add you with /join.")
         return False
 
     # ---- posting
@@ -120,6 +120,7 @@ class HomebaseBot(commands.Bot):
             return None
         ids = [] if (clock.is_quiet(self.now()) and not quiet_ok) else [i for i in ping if i]
         text = " ".join([*(f"<@{i}>" for i in ids), text or ""]).strip()
+        kwargs.setdefault("silent", not ids)  # only a message meant for someone should buzz their phone
         try:
             return await target.send(text[:2000] or None, allowed_mentions=discord.AllowedMentions(users=[discord.Object(i) for i in ids]), **kwargs)
         except discord.HTTPException:

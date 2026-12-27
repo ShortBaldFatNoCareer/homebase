@@ -29,9 +29,9 @@ async def send(interaction: discord.Interaction, text: str, tomorrow: bool) -> N
     embed.set_thumbnail(url="attachment://wilson.png")
     await interaction.response.defer(ephemeral=True, thinking=True)
     if await bot.post("home", ping=[other], embed=embed, file=_picture(bot, "happy")) is None:
-        await say(interaction, ui.clip(f"Wilson couldn't get into #home, so nothing was sent. Your note: {text}", 2000))
+        await say(interaction, ui.clip(f"Wilson couldn't get into {bot.where('home')}, so nothing was sent. Your note: {text}", 2000))
         return
-    await say(interaction, "💌 Wilson delivered your note to #home.")
+    await say(interaction, f"💌 Wilson delivered your note to {bot.where('home')}.")
 
 
 class NoteModal(ui.GatedModal, title="A note for Wilson to carry"):

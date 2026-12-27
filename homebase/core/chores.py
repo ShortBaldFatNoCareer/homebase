@@ -81,7 +81,9 @@ def starter(conn, today: date) -> int:
         if conn.execute("SELECT 1 FROM chores WHERE active=1").fetchone():
             return 0
         for name, rule, value in STARTER:
-            add(conn, name, value, rule, today)
+            # the occasional ones start partway through their cycle, so day one stays short
+            first = today + timedelta(days=int(rule[6:]) // 2) if rule.startswith("every:") else None
+            add(conn, name, value, rule, today, first_due=first)
     return len(STARTER)
 
 

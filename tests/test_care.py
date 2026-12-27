@@ -9,7 +9,7 @@ from .conftest import ANN, BEN
 
 
 def test_summary_shows_who_and_when_and_stays_neutral(conn, now):
-    assert care.day_lines(conn, now.date()) == ["Not logged yet today"]
+    assert care.day_lines(conn, now.date()) == ["No meals, walks or grooming logged yet today"]
     morning = now.replace(hour=7, minute=10)
     care.log(conn, "fed", ANN, morning)
     care.log(conn, "walk", ANN, morning.replace(hour=8), together=True)
@@ -41,7 +41,7 @@ def test_walking_together_pays_both_and_undo_takes_both_back(conn, now):
     assert points.streak(conn, BEN, now.date()) == 1
     assert care.undo(conn, care_id, now) == "Wilson's walk"
     assert points.balance(conn, ANN) == points.balance(conn, BEN) == 0
-    assert care.day_lines(conn, now.date()) == ["Not logged yet today"]
+    assert care.day_lines(conn, now.date()) == ["No meals, walks or grooming logged yet today"]
     with pytest.raises(UserError):
         care.undo(conn, care_id, now)
     # the undone walk gives its paid slot back

@@ -13,7 +13,7 @@ from .household import announce
 ACTIONS = {  # key: (core function, button label, style, past tense)
     "ok": (store.fulfil, "✅ Fulfilled", discord.ButtonStyle.success, "fulfilled"),
     "no": (store.decline, "Decline", discord.ButtonStyle.secondary, "declined"),
-    "cancel": (store.cancel, "Cancel", discord.ButtonStyle.secondary, "cancelled"),
+    "cancel": (store.cancel, "Changed my mind", discord.ButtonStyle.secondary, "cancelled"),
 }
 
 
@@ -62,7 +62,7 @@ async def browse(interaction: discord.Interaction) -> None:
     if not items:
         await say(interaction, "The store is empty. Add something with /store add.")
         return
-    rows = [f"**{escape_markdown(r['name'])}**: {r['cost']}" + (f" ({escape_markdown(r['note'])})" if r["note"] else "")
+    rows = [f"**{escape_markdown(r['name'])}**: {r['cost']} pts" + (f" ({escape_markdown(r['note'])})" if r["note"] else "")
             for r in items]
     goal = store.active_goal(bot.conn)
     if goal:
@@ -105,12 +105,14 @@ class ConfirmView(ui.GatedView):
         self.stop()
         name = escape_markdown(row["name"])
         await interaction.response.edit_message(
-            content=f"🎁 **{name}** is yours, pending. You have {points.balance(bot.conn, user_id)} points left.", view=None)
+            content=f"🎁 **{name}** is yours. Your partner taps ✅ Fulfilled once it happens. "
+                    f"You have {points.balance(bot.conn, user_id)} points left.", view=None)
         bot.refresh_dashboard()
         partners = [m["user_id"] for m in db.members(bot.conn) if m["user_id"] != user_id]
         buttons = ui.persistent(*(RedemptionButton(action, row["id"]) for action in ACTIONS))
         posted = await bot.post(
-            "home", f"🎁 {escape_markdown(db.member_name(bot.conn, user_id))} got **{name}** ({row['cost']} points).",
+            "home", f"🎁 {escape_markdown(db.member_name(bot.conn, user_id))} got **{name}** ({row['cost']} points).\n"
+            "When you've made it happen, tap ✅ Fulfilled.",
             ping=partners, view=buttons)
         if posted is None:
             await interaction.followup.send(f"I couldn't post it to {bot.where('home')}. It's waiting in /store pending.", ephemeral=True)
