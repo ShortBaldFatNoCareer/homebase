@@ -1,0 +1,328 @@
+"""Tap instead of type: the ➕ Add menu with its short forms, and /help."""
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+
+import discord
+from discord import app_commands
+from discord.ext import commands
+
+from .. import ui
+from ..bot import HomebaseBot, say
+from ..core import bills, db, meals, projects, recur
+from ..core.errors import UserError
+from .bills import add_bill
+from .chores import add_chore, tell
+from .groceries import add_and_reply
+from .meals import plan_meal
+from .projects import new_task
+
+
+@dataclass
+class Field:
+    label: str
+    example: str
+    required: bool = False
+    max_length: int = 60
+
+
+@dataclass
+class Form:
+    title: str
+    fields: tuple[Field, ...]
+    save: Callable[..., Awaitable[None]]  # (interaction, *stripped values)
+
+
+class QuickModal(ui.GatedModal):
+    def __init__(self, form: Form, typed: tuple[str, ...] = ()):
+        super().__init__(title=ui.clip(form.title, 45))
+        self.form = form
+        self.inputs = []
+        for index, field in enumerate(form.fields):
+            box = discord.ui.TextInput(label=field.label, placeholder=field.example, required=field.required,
+                                       max_length=field.max_length, default=typed[index] if typed else None,
+                                       style=discord.TextStyle.paragraph if field.max_length > 300 else discord.TextStyle.short)
+            self.add_item(box)
+            self.inputs.append(box)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        values = tuple(box.value.strip() for box in self.inputs)
+        try:
+            await self.form.save(interaction, *values)
+        except UserError as error:
+            await say(interaction, f"{error}\nWhat you typed is still here.", view=RetryView(self.form, values))
+
+
+class RetryView(ui.GatedView):
+    def __init__(self, form: Form, typed: tuple[str, ...]):
+        super().__init__(timeout=3600)
+        self.form, self.typed = form, typed
+
+    @discord.ui.button(label="Try again", emoji="✏️", style=discord.ButtonStyle.primary)
+    async def retry(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.send_modal(QuickModal(self.form, self.typed))
+
+
+def _number(text: str, default: int) -> int:
+    if not text:
+        return default
+    if not text.isdecimal():
+        raise UserError(f"Points should be a whole number, like {default}.")
+    return int(text)
+
+
+def _person(bot: HomebaseBot, text: str, me: int) -> int | None:
+    """"me" or the start of a name -> that member's id; empty -> None."""
+    typed = text.casefold()
+    if not typed:
+        return None
+    if typed == "me":
+        return me
+    members = db.members(bot.conn)
+    found = [m["user_id"] for m in members if m["name"].casefold().startswith(typed)]
+    if len(found) != 1:
+        raise UserError(f"I don't know who \"{text}\" is. Try me, or {' or '.join(m['name'] for m in members)}.")
+    return found[0]
+
+
+async def _thinking(interaction: discord.Interaction) -> None:
+    await interaction.response.defer(ephemeral=True, thinking=True)
+
+
+async def save_chore(interaction, name: str, often: str, points: str, who: str) -> None:
+    bot = interaction.client
+    value = _number(points, 10)
+    if who.casefold() in ("", "anyone", "either"):
+        owner = None
+    elif who.casefold() in ("turns", "take turns", "both", "rotate"):
+        owner = "rotate"
+    else:
+        owner = str(_person(bot, who, interaction.user.id))
+    await _thinking(interaction)
+    await tell(interaction, add_chore(bot, name, often or "every week", value, owner))
+
+
+async def save_dinner(interaction, title: str, day: str, cook: str) -> None:
+    bot = interaction.client
+    when = ui.parse_day(day or "today", bot.today())
+    cook_id = _person(bot, cook, interaction.user.id)
+    # naming a saved recipe attaches it, so its ingredients can go on the list
+    recipe = next((r["id"] for r in meals.recipes(bot.conn) if r["name"].casefold() == title.casefold()), None)
+    text = plan_meal(bot, when, "dinner", title, recipe, cook_id, db.member_name(bot.conn, cook_id) if cook_id else "")
+    await _thinking(interaction)
+    await tell(interaction, text)
+
+
+async def save_groceries(interaction, items: str) -> None:
+    await add_and_reply(interaction, items, ephemeral=True)
+
+
+async def save_event(interaction, title: str, day: str, at: str, often: str) -> None:
+    bot = interaction.client
+    first = ui.parse_day(day, bot.today())
+    rule = recur.parse(often or "once", first)
+    text = await bot.get_cog("Events").create(interaction, title, first, at or None, rule, quiet=True)
+    await tell(interaction, text)
+
+
+async def save_bill(interaction, name: str, amount: str, due: str, often: str) -> None:
+    bot = interaction.client
+    cents = bills.parse_money(amount)
+    first = ui.parse_day(due, bot.today())
+    text = add_bill(bot, name, cents, often or "monthly", first)
+    await _thinking(interaction)
+    await tell(interaction, text)
+
+
+async def _save_task(interaction, project_id: int, title: str, points: str) -> None:
+    text = new_task(interaction.client, project_id, title, _number(points, 10))
+    await _thinking(interaction)
+    await tell(interaction, text)
+
+
+async def save_project(interaction, name: str, title: str, points: str) -> None:
+    bot = interaction.client
+    value = _number(points, 10)
+    with db.tx(bot.conn):  # a refused task must not leave an empty project behind for the retry to trip on
+        project_id = projects.create(bot.conn, name, "", bot.now())
+        text = new_task(bot, project_id, title, value)
+    await _thinking(interaction)
+    await tell(interaction, text)
+
+
+DAY = "today, friday or 1/15"
+TASK_FIELDS = (Field("What needs doing?", "Buy paint", True, 80), Field("Points (1 to 20)", "Empty means 10", max_length=3))
+
+FORMS = {
+    "chore": Form("New chore", (
+        Field("Chore", "Dishes", True),
+        Field("How often?", "Empty means every week. Or: every day, mondays"),
+        Field("Points (1 to 50)", "Empty means 10", max_length=3),
+        Field("Who?", "Empty means anyone. Or: me, take turns, a name")), save_chore),
+    "dinner": Form("Plan dinner", (
+        Field("What's for dinner?", "Tacos", True, 100),
+        Field("Which day?", "Empty means today. Or: friday, 1/15", max_length=20),
+        Field("Who's cooking?", "me, a name, or leave empty")), save_dinner),
+    "groceries": Form("Add groceries", (
+        Field("What do we need?", "milk, 2 avocados, eggs x12", True, 1000),), save_groceries),
+    "event": Form("New event", (
+        Field("What's happening?", "Dentist", True, 100),
+        Field("Which day?", DAY, True, 20),
+        Field("What time?", "7pm. Empty means all day", max_length=10),
+        Field("Repeats?", "Empty means once. Or: every week, monthly")), save_event),
+    "bill": Form("New bill", (
+        Field("Bill", "Electric", True),
+        Field("How much?", "45 or $1,200", True, 20),
+        Field("When is it due?", DAY, True, 20),
+        Field("How often?", "Empty means monthly. Or: once, yearly")), save_bill),
+}
+NEW_PROJECT = Form("New project", (Field("Project name", "Paint the bedroom", True), *TASK_FIELDS), save_project)
+
+
+def task_form(project) -> Form:
+    async def save(interaction, title: str, points: str) -> None:
+        await _save_task(interaction, project["id"], title, points)
+
+    return Form(f"Task for {project['name']}", TASK_FIELDS, save)
+
+
+class ProjectPick(ui.GatedView):
+    def __init__(self, rows):
+        super().__init__()
+        self.pick.options = [discord.SelectOption(label=ui.clip(r["name"], 100), value=str(r["id"])) for r in rows[:24]]
+        self.pick.add_option(label="Start a new project", value="new", emoji="➕")
+
+    @discord.ui.select(placeholder="Which project?")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        value = select.values[0]
+        form = NEW_PROJECT if value == "new" else task_form(projects.get(interaction.client.conn, int(value)))
+        await interaction.response.send_modal(QuickModal(form))
+
+
+class AddMenu(ui.GatedView):
+    async def _open(self, interaction: discord.Interaction, key: str) -> None:
+        await interaction.response.send_modal(QuickModal(FORMS[key]))
+
+    @discord.ui.button(label="Chore", emoji="🧹")
+    async def chore(self, interaction, button):
+        await self._open(interaction, "chore")
+
+    @discord.ui.button(label="Dinner", emoji="🍽️")
+    async def dinner(self, interaction, button):
+        await self._open(interaction, "dinner")
+
+    @discord.ui.button(label="Groceries", emoji="🛒")
+    async def groceries(self, interaction, button):
+        await self._open(interaction, "groceries")
+
+    @discord.ui.button(label="Event", emoji="📅")
+    async def event(self, interaction, button):
+        await self._open(interaction, "event")
+
+    @discord.ui.button(label="Bill", emoji="🧾")
+    async def bill(self, interaction, button):
+        await self._open(interaction, "bill")
+
+    @discord.ui.button(label="Project task", emoji="🔨")
+    async def project(self, interaction, button):
+        rows = projects.listing(interaction.client.conn, "active")
+        if rows:
+            await interaction.response.send_message("Which project is it for?", view=ProjectPick(rows), ephemeral=True)
+        else:
+            await interaction.response.send_modal(QuickModal(NEW_PROJECT))
+
+
+class AddButton(ui.GatedButton, template=r"hb:quick:add"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Add", emoji="➕", style=discord.ButtonStyle.primary, custom_id="hb:quick:add"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_message("What would you like to add?", view=AddMenu(), ephemeral=True)
+
+
+# key: (emoji, title, text). {home}, {dashboard}, {groceries}, {photos} become channel mentions.
+TOPICS = {
+    "start": ("👋", "Getting started",
+              "• Tap **➕ Add** under the pinned welcome in {home} to put anything in.\n"
+              "• Look at {dashboard} to see today. Tap a ✅ when you've done something.\n"
+              "• `/me` shows your points. `/undo` takes back a slip."),
+    "chores": ("🧹", "Chores & points",
+               "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
+               "• Did it together? Tap **🤝 We did it together**.\n"
+               "• Add one with **➕ Add** > Chore. Change or remove with `/chore edit`, `/chore remove`.\n"
+               "• Going away? `/away` pauses streaks."),
+    "meals": ("🍽️", "Meals & groceries",
+              "• Plan with **➕ Add** > Dinner. After cooking, `/meal cooked` earns points.\n"
+              "• Add shopping with **➕ Add** > Groceries, then tap items in {groceries} as you buy them.\n"
+              "• Save recipes with `/meal recipe_add`; `/meal shop` puts their ingredients on the list."),
+    "workouts": ("💪", "Workouts",
+                 "• Tap **💪 Log workout** in {dashboard}. 10 minutes or more earns points.\n"
+                 "• Pick your weekly goal with `/fit target`.\n"
+                 "• `/fit history` graphs your weeks. `/fit weight` is private to you."),
+    "bills": ("🧾", "Bills & calendar",
+              "• **➕ Add** > Bill or Event.\n"
+              "• When a bill reminder arrives, tap **✅ Paid**.\n"
+              "• `/bill list` and `/event agenda` show what's coming. `/bill chart` graphs spending."),
+    "projects": ("📸", "Projects & photos",
+                 "• **➕ Add** > Project task, then `/project view` to tick tasks off.\n"
+                 "• Save a picture with `/photo add`. It lands in {photos}.\n"
+                 "• `/photo random` brings back a memory."),
+    "wilson": ("🐶", "Wilson",
+               "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
+               "• Tap **🦴 Treat** or **🐾 Pet** in {dashboard}.\n"
+               "• Dress him up with `/wilson shop`."),
+    "store": ("🎁", "Store",
+              "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"
+              "• Your partner taps **Fulfilled** when it happens.\n"
+              "• Make your own rewards with `/store add`, and save together with `/store goal_create`."),
+}
+
+
+def help_embed(bot: HomebaseBot, key: str) -> discord.Embed:
+    emoji, title, text = TOPICS[key]
+    rooms = {name: bot.where(name) for name in ("home", "dashboard", "groceries", "photos")}
+    return ui.embed(f"{emoji} {title}", text.format(**rooms))
+
+
+class HelpView(ui.GatedView):
+    def __init__(self):
+        super().__init__(timeout=3600)
+        self.pick.options = [discord.SelectOption(label=title, value=key, emoji=emoji)
+                             for key, (emoji, title, _) in TOPICS.items()]
+
+    @discord.ui.select(placeholder="What would you like to know about?")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        await interaction.response.edit_message(embed=help_embed(interaction.client, select.values[0]), view=self)
+
+
+async def show_help(interaction: discord.Interaction) -> None:
+    await interaction.response.send_message(embed=help_embed(interaction.client, "start"), view=HelpView(), ephemeral=True)
+
+
+class HelpButton(ui.GatedButton, template=r"hb:quick:help"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Help", emoji="❓", custom_id="hb:quick:help"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await show_help(interaction)
+
+
+class Quick(commands.Cog):
+    def __init__(self, bot: HomebaseBot):
+        self.bot = bot
+
+    @app_commands.command(name="help", description="How everything works")
+    async def help_(self, interaction: discord.Interaction) -> None:
+        await show_help(interaction)
+
+
+async def setup(bot: HomebaseBot) -> None:
+    await bot.add_cog(Quick(bot))
+    bot.add_dynamic_items(AddButton, HelpButton)

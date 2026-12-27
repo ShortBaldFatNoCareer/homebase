@@ -18,7 +18,7 @@ STARTER = (
 
 def add(conn, name: str, points_: int, rule: str, today: date, assign: str = "anyone",
         assignee: int | None = None, first_due: date | None = None) -> int:
-    name, rule = _name(name), recur.parse(rule)
+    name, rule = _name(name), recur.parse(rule, first_due or today)
     _check_points(points_)
     if first_due is not None and first_due < today:
         raise UserError("That first date has already passed.")
@@ -41,7 +41,7 @@ def edit(conn, chore_id: int, today: date, *, name: str | None = None, points_: 
         old = _chore(conn, chore_id)
         new_name = old["name"] if name is None else _name(name)
         new_points = old["points"] if points_ is None else points_
-        new_rule = old["rule"] if rule is None else recur.parse(rule)
+        new_rule = old["rule"] if rule is None else recur.parse(rule, today)
         _check_points(new_points)
         if new_name.lower() != old["name"].lower():
             _check_free(conn, new_name)

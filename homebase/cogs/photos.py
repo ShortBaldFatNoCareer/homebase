@@ -56,7 +56,7 @@ class Browser(ui.GatedView):
         self.index += step
         embed = await self.current(step)
         if embed is None:
-            await interaction.edit_original_response(content="Those photos are gone from #photos.", embed=None, view=None)
+            await interaction.edit_original_response(content=f"Those photos are gone from {self.bot.where('photos')}.", embed=None, view=None)
         else:
             await interaction.edit_original_response(embed=embed, view=self)
 
@@ -94,7 +94,7 @@ class Photos(commands.Cog):
         by = f"-# 📸 from {esc(interaction.user.display_name)}"
         message = await self.bot.post("photos", f"{esc(caption)}\n{by}" if caption else by, file=file)
         if message is None:
-            raise UserError("I couldn't post to #photos. Check that /setup has run and I can send files there.")
+            raise UserError(f"I couldn't post to {self.bot.where('photos')}. Check that /setup has run and I can send files there.")
         try:
             photos.add(self.bot.conn, message.channel.id, message.id, caption or "", project_id,
                        interaction.user.id, self.bot.now())

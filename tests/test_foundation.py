@@ -85,3 +85,17 @@ def test_rule_parsing():
     for bad in ("", "every:0", "every:x", "weekly:", "weekly:foo", "monthly:32", "yearly:02-30", "daily:3", "sometimes"):
         with pytest.raises(UserError):
             recur.parse(bad)
+
+
+def test_schedules_in_plain_words():
+    wednesday = date(2027, 1, 13)
+    for said, rule in (("every day", "daily"), ("Every Week", "weekly:wed"), ("weekly", "weekly:wed"), ("every 3 days", "every:3"),
+                       ("every 2 weeks", "every:14"), ("mondays", "weekly:mon"), ("every Tuesday and Thurs", "weekly:tue,thu"),
+                       ("monthly", "monthly:13"), ("monthly on the 1st", "monthly:1"), ("yearly", "yearly:01-13"),
+                       ("just once", "once"), ("weekly:mon,thu", "weekly:mon,thu")):
+        assert recur.parse(said, wednesday) == rule, said
+    for said in ("every", "monster", "every 0 days", "every 60 weeks", "monthly on the 40th", ""):
+        with pytest.raises(UserError):
+            recur.parse(said, wednesday)
+    with pytest.raises(UserError):  # nothing to hang "monthly" on
+        recur.parse("monthly")

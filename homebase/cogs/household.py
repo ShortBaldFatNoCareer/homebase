@@ -9,12 +9,20 @@ from discord.ext import commands
 
 from .. import ui
 from ..bot import CHANNELS, HomebaseBot
-from ..core import achievements, away, db, household, points
+from ..core import achievements, away, chores, db, household, points, store, wilson
 from ..core.errors import UserError
+from .quick import AddButton, HelpButton
 
 log = logging.getLogger("homebase")
 
 CATEGORY = "🐾 Wilson's House"
+# internal key -> (name, topic), used only when the channel is first made so renames stick
+LOOKS = {
+    "dashboard": ("🐾・wilsons-spot", "Today at a glance, with Wilson. Tap the buttons."),
+    "home": ("🏡・living-room", "What's happening at home. Chat away."),
+    "groceries": ("🛒・groceries", "The shopping list. Tap things as they go in the cart."),
+    "photos": ("📸・photo-wall", "Our pictures."),
+}
 NEEDS = ("view_channel", "send_messages", "manage_channels", "manage_roles")
 NO_PERMS = ("I need the View Channels, Send Messages, Manage Channels and Manage Roles permissions. "
             "Give them to my role in Server Settings, then run /setup again.")
@@ -49,11 +57,12 @@ async def _overwrites(bot: HomebaseBot, guild: discord.Guild, channel: str) -> d
     return out
 
 
-async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool) -> None:
-    """Bring the category and channels up to date. With create=True, make whatever is missing."""
+async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool) -> dict:
+    """Bring the category and channels up to date. With create=True, make whatever is missing. Returns them by key."""
     have = guild.me.guild_permissions
     if not all(getattr(have, name) for name in NEEDS):
         raise UserError(NO_PERMS)
+    made = {}
     try:
         category = None
         for name in ("category", *CHANNELS):
@@ -66,28 +75,85 @@ async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool)
                 if name == "category":
                     channel = await guild.create_category(CATEGORY, overwrites=overwrites)
                 else:
-                    channel = await guild.create_text_channel(name, category=category, overwrites=overwrites)
+                    title, topic = LOOKS[name]
+                    channel = await guild.create_text_channel(title, topic=topic, category=category, overwrites=overwrites)
                 db.set_setting(bot.conn, f"channel:{name}", channel.id)
             if name == "category":
                 category = channel
+            made[name] = channel
     except discord.Forbidden:
         raise UserError(NO_PERMS) from None
+    return made
 
 
-class StarterView(ui.GatedView):
-    @discord.ui.button(label="Load starter chores and rewards", emoji="✨", style=discord.ButtonStyle.primary)
+async def welcome(bot: HomebaseBot, channel: discord.TextChannel) -> None:
+    """Post and pin the one how-it-works message. Never raises."""
+    if db.get_setting(bot.conn, "welcome:message"):
+        return
+    text = ("**Welcome home!** 🐾\n"
+            "Tap **➕ Add** to put in a chore, dinner, shopping, an event, a bill or a project task.\n"
+            f"Tick things off in {bot.where('dashboard')} to earn points.\n"
+            "The more you two get done, the livelier Wilson gets. **❓ Help** shows the rest.")
+    picture = discord.File(wilson.picture("happy", wilson.wearing(bot.conn)), filename="wilson.png")
+    try:
+        message = await channel.send(text, file=picture, view=ui.persistent(AddButton(), HelpButton()))
+        db.set_setting(bot.conn, "welcome:message", message.id)
+        await message.pin()
+    except discord.HTTPException:
+        log.warning("could not post or pin the welcome message", exc_info=True)
+
+
+async def join_house(interaction: discord.Interaction, person: discord.abc.User) -> None:
+    """The one set of joining rules, for /join and the setup buttons."""
+    bot: HomebaseBot = interaction.client
+    if person.bot:
+        raise UserError("Bots can't join the household.")
+    actor = interaction.user
+    manage = interaction.permissions.manage_guild
+    with db.tx(bot.conn):
+        # the first person may name their partner straight away: that joins both
+        if not db.members(bot.conn) and person.id != actor.id:
+            household.join(bot.conn, actor.id, actor.id, actor.display_name, bot.now(), manage)
+        household.join(bot.conn, actor.id, person.id, person.display_name, bot.now(), manage)
+    await interaction.response.defer()  # after the rules, so a refusal stays private
+    note = ""
+    try:
+        await sync_channels(bot, interaction.guild, create=False)
+    except (UserError, discord.HTTPException) as error:
+        log.warning("could not update channel access: %s", error)
+        note = "\nI couldn't update channel access. Run /setup to fix that."
+    bot.refresh_dashboard()
+    await interaction.followup.send(f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{note}")
+
+
+class SetupView(ui.GatedView):
+    """Under /setup's private reply. Its presser may not have joined yet, so joining has its own rules."""
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.guild_id == interaction.client.cfg.guild_id
+
+    @discord.ui.button(label="Join the house", emoji="🏠", style=discord.ButtonStyle.success)
+    async def join(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await join_house(interaction, interaction.user)
+
+    @discord.ui.button(label="Load starter chores & rewards", emoji="✨", style=discord.ButtonStyle.primary)
     async def load(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        from ..core import chores, store
-
         bot: HomebaseBot = interaction.client
+        if not await bot.allowed(interaction):
+            return
         added_chores = chores.starter(bot.conn, bot.today())
         added_rewards = store.starter(bot.conn)
         bot.refresh_dashboard()
         if added_chores or added_rewards:
-            text = "✨ Starter chores and rewards are in. Change anything you like with /chore and /store."
+            text = f"✨ Starter chores and rewards are in. Head to {bot.where('home')} and tap ❓ Help any time."
         else:
             text = "You already have chores and rewards, so I left them as they are."
-        await interaction.response.edit_message(content=text, view=None)
+        button.disabled = True
+        await interaction.response.edit_message(content=text, view=self)
+
+    @discord.ui.select(cls=discord.ui.UserSelect, placeholder="Add your partner")
+    async def partner(self, interaction: discord.Interaction, select: discord.ui.UserSelect) -> None:
+        await join_house(interaction, select.values[0])
 
 
 def _bar(done: int, size: int) -> str:
@@ -105,37 +171,21 @@ class Household(commands.Cog):
         if not interaction.permissions.manage_guild:
             raise UserError("You need the Manage Server permission to run /setup.")
         await interaction.response.defer(ephemeral=True)
-        await sync_channels(self.bot, interaction.guild, create=True)
+        made = await sync_channels(self.bot, interaction.guild, create=True)
+        await welcome(self.bot, made["home"])
         self.bot.refresh_dashboard()
         await interaction.followup.send(
-            "🏠 Your channels are ready.\n"
-            "1. If you haven't yet, run /join, then /join with your partner picked.\n"
-            "2. Tap the button below for a few chores and rewards to start with.\n"
-            "3. See your points any time with /me.",
-            view=StarterView(timeout=86400), ephemeral=True)  # they may /join first
+            "🏠 Your rooms are ready.\n"
+            "1. Tap **Join the house**.\n"
+            "2. Pick your partner in the list.\n"
+            "3. Load a few chores and rewards to start with.\n"
+            f"Then head to {self.bot.where('home')}.",
+            view=SetupView(timeout=86400), ephemeral=True)
 
     @app_commands.command(description="Join the household, or add your partner")
     @app_commands.describe(partner="Leave empty to add yourself")
     async def join(self, interaction: discord.Interaction, partner: discord.Member | None = None) -> None:
-        person = partner or interaction.user
-        if person.bot:
-            raise UserError("Bots can't join the household.")
-        actor = interaction.user
-        manage = interaction.permissions.manage_guild
-        with db.tx(self.bot.conn):
-            # the first person may name their partner straight away: that joins both
-            if not db.members(self.bot.conn) and person.id != actor.id:
-                household.join(self.bot.conn, actor.id, actor.id, actor.display_name, self.bot.now(), manage)
-            household.join(self.bot.conn, actor.id, person.id, person.display_name, self.bot.now(), manage)
-        await interaction.response.defer()  # after the rules, so a refusal stays private
-        note = ""
-        try:
-            await sync_channels(self.bot, interaction.guild, create=False)
-        except (UserError, discord.HTTPException) as error:
-            log.warning("could not update channel access: %s", error)
-            note = "\nI couldn't update channel access. Run /setup to fix that."
-        self.bot.refresh_dashboard()
-        await interaction.followup.send(f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{note}")
+        await join_house(interaction, partner or interaction.user)
 
     @app_commands.command(description="Your level, points and achievements")
     @app_commands.describe(chart="Add a graph of the last 14 days")

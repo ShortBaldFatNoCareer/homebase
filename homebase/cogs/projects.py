@@ -50,6 +50,13 @@ async def complete(interaction: discord.Interaction, task_id: int, rev: int) -> 
     return done
 
 
+def new_task(bot, project_id: int, title: str, points: int) -> str:
+    projects.add_task(bot.conn, project_id, title, points)
+    bot.refresh_dashboard()
+    name = projects.get(bot.conn, project_id)["name"]
+    return f"🔨 New task for {esc(name)}: {esc(title.strip())} ({points} pts)"
+
+
 class TaskButton(ui.GatedButton, template=r"hb:proj:task:(?P<id>\d+):(?P<rev>\d+)"):
     def __init__(self, task_id: int, rev: int, label: str = "Done"):
         super().__init__(discord.ui.Button(label=ui.clip(label, 80), emoji="✅", custom_id=f"hb:proj:task:{task_id}:{rev}"))
@@ -93,11 +100,7 @@ class Projects(commands.Cog):
     @app_commands.autocomplete(project=active_choices)
     async def task(self, interaction: discord.Interaction, project: str, title: app_commands.Range[str, 1, 80],
                    points: app_commands.Range[int, 1, 20] = 10):
-        project_id = ui.picked_id(project)
-        projects.add_task(self.bot.conn, project_id, title, points)
-        self.bot.refresh_dashboard()
-        name = projects.get(self.bot.conn, project_id)["name"]
-        await share(interaction, f"🔨 New task for {esc(name)}: {esc(title.strip())} ({points} pts)")
+        await share(interaction, new_task(self.bot, ui.picked_id(project), title, points))
 
     @project.command(name="done", description="Check off a task")
     @app_commands.autocomplete(task=task_choices)

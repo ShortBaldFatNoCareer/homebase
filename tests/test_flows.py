@@ -314,6 +314,9 @@ class FakeDiscord:
         data = {"custom_id": item["custom_id"], "component_type": item["type"]}
         if values:
             data["values"] = values
+        if item["type"] == 5:  # user select: Discord sends the picked people along
+            people = {v: member(int(v), 0) for v in values}
+            data["resolved"] = {"users": {v: people[v].pop("user") for v in values}, "members": people}
         reply = await self._send(3, uid, data, channel=int(message["channel_id"]), message=message)
         assert reply.callback is not None, f"button {label!r} was never answered"
         assert reply.callback["type"] != 5 or reply.messages, f"button {label!r} was left thinking"
@@ -661,9 +664,73 @@ def test_digest_that_could_not_be_posted_is_retried(run):
         fake.clock[0], fake.fail_posts = morning, True
         bot.jobs = [j for j in bot.jobs if j.name == "digest"]
         await bot.run_due_jobs(morning)
-        assert not fake.in_channel("home")
+        assert len(fake.in_channel("home")) == 1  # only the welcome from /setup
         fake.fail_posts = False
         await bot.run_due_jobs(morning + timedelta(minutes=1))
-        assert "Good morning" in fake.in_channel("home")[0]["embeds"][0]["title"]
+        assert "Good morning" in fake.in_channel("home")[-1]["embeds"][0]["title"]
 
     run(scenario, expected=("could not post", "job digest failed"))
+
+
+def test_setup_and_add_menu_need_no_commands(run):
+    async def scenario(bot, fake):
+        setup = await fake.command(ANN, "setup")
+        panel = setup.messages[-1]
+        assert "private household bot" in (await fake.click(ANN, panel, "starter")).text
+        await fake.click(ANN, panel, "Join the house")
+        await fake.click(ANN, panel, 5, values=[str(BEN)])
+        assert [m["user_id"] for m in db.members(bot.conn)] == [ANN, BEN]
+        await fake.click(ANN, panel, "starter")
+        assert fake.button(panel, 5)  # still there for whoever does these in another order
+        await fake.command(ANN, "setup")
+        welcome, = [m for m in fake.in_channel("home") if "Welcome home!" in m["content"]]
+        assert welcome["attachments"]
+        rooms = {c["name"] for c in fake.channels.values()}
+        assert {"🐾・wilsons-spot", "🏡・living-room", "🛒・groceries", "📸・photo-wall"} <= rooms
+
+        helped = await fake.click(BEN, welcome, "Help")
+        assert helped.ephemeral
+        await fake.click(BEN, helped.messages[-1], 3, values=["meals"])
+        assert f"<#{db.get_setting(bot.conn, 'channel:groceries')}>" in helped.messages[-1]["embeds"][0]["description"]
+
+        menu = await fake.click(BEN, welcome, "Add")
+        assert menu.ephemeral
+
+        async def add(button, *values):
+            opened = await fake.click(BEN, menu.messages[-1], button)
+            return await fake.submit(BEN, opened, *values)
+
+        for button, values, words in (
+                ("Chore", ("Feed the plants", "mondays and thursdays", "", "take turns"), "every Mon, Thu"),
+                ("Dinner", ("Tacos", "", "me"), "Tacos (Ben cooking)"),
+                ("Event", ("Vet", "friday", "3pm", "every week"), "every Fri"),
+                ("Bill", ("Water", "$40", "1/20", ""), "monthly on day 20"),
+                ("Project task", ("Garden", "Dig", ""), "New task for Garden")):
+            reply = await add(button, *values)
+            assert reply.ephemeral and "Done, it's in <#" in reply.text, (button, reply.text)
+            assert words in fake.in_channel("home")[-1]["content"], button
+        assert "milk" in (await add("Groceries", "milk, bread")).text
+
+        picking = await fake.click(BEN, menu.messages[-1], "Project task")
+        project = fake.button(picking.messages[-1], 3)["options"][0]["value"]
+        opened = await fake.click(BEN, picking.messages[-1], 3, values=[project])
+        await fake.submit(BEN, opened, "Plant", "5")
+        assert "Plant" in fake.in_channel("home")[-1]["content"]
+
+        bad = await add("Bill", "Gas", "lots", "friday", "")
+        assert bad.ephemeral and "amount" in bad.text
+        again = await fake.click(BEN, bad.messages[-1], "Try again")
+        typed = [row["components"][0].get("value") for row in again.callback["data"]["components"]]
+        assert typed[:3] == ["Gas", "lots", "friday"]
+        await fake.submit(BEN, again, "Gas", "30", "friday", "")
+        assert "Gas" in fake.in_channel("home")[-1]["content"]
+
+        # errors raised after the form was accepted keep the typing too
+        late = await add("Chore", "Feed the plants", "", "", "")
+        assert "already a chore" in late.text and fake.button(late.messages[-1], "Try again")
+        picking = await fake.click(BEN, menu.messages[-1], "Project task")
+        opened = await fake.click(BEN, picking.messages[-1], 3, values=["new"])
+        assert "1 to 20" in (await fake.submit(BEN, opened, "Shed", "Sweep", "99")).text
+        assert not bot.conn.execute("SELECT 1 FROM projects WHERE name='Shed'").fetchone()
+
+    run(scenario)

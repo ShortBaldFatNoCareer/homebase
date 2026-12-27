@@ -50,7 +50,7 @@ async def tell(interaction: discord.Interaction, text: str, view: discord.ui.Vie
     """After an ephemeral defer: post to #home, or answer here if that isn't possible yet."""
     extra = {"view": view} if view else {}
     if await interaction.client.post("home", text, **extra):
-        await interaction.followup.send("Done, it's in #home.", ephemeral=True)
+        await interaction.followup.send(f"Done, it's in {interaction.client.where('home')}.", ephemeral=True)
     else:
         await interaction.followup.send(text, ephemeral=True, **extra)
 
@@ -140,6 +140,15 @@ async def who_choices(interaction: discord.Interaction, current: str):
     return ui.choices(pairs, current)
 
 
+def add_chore(bot, name: str, schedule: str, points: int, who: str | None = None, first: date | None = None) -> str:
+    today = bot.today()
+    chore_id = chores.add(bot.conn, name, points, schedule, today, first_due=first, **owner(who))
+    item = next(i for i in chores.listing(bot.conn, today) if i["chore_id"] == chore_id)
+    bot.refresh_dashboard()
+    return (f"🧹 New chore: **{escape_markdown(item['name'])}** · {points} pts · "
+            f"{recur.describe(item['rule'])} · first {day_text(item['due'], today)}")
+
+
 def owner(who: str | None) -> dict:
     """The `who` option as core arguments."""
     if who is None:
@@ -156,19 +165,14 @@ class Chores(commands.Cog):
         self.bot = bot
 
     @chore.command(description="Add a chore")
-    @app_commands.describe(schedule="daily, once, every:3, weekly:mon,thu or monthly:15",
+    @app_commands.describe(schedule="every day, every week, mondays, every 3 days, monthly or once",
                            who="Anyone (default), one of you, or take turns", first="First due date, like friday or 1/15")
     @app_commands.autocomplete(schedule=schedule_choices, who=who_choices)
     async def add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 60], schedule: str,
                   points: app_commands.Range[int, 1, 50] = 10, who: str | None = None, first: str | None = None):
         await interaction.response.defer(ephemeral=True)
-        today = self.bot.today()
-        chore_id = chores.add(self.bot.conn, name, points, schedule, today,
-                              first_due=ui.parse_day(first, today) if first else None, **owner(who))
-        item = next(i for i in chores.listing(self.bot.conn, today) if i["chore_id"] == chore_id)
-        await tell(interaction, f"🧹 New chore: **{escape_markdown(item['name'])}** · {points} pts · "
-                                f"{recur.describe(item['rule'])} · first {day_text(item['due'], today)}")
-        self.bot.refresh_dashboard()
+        day = ui.parse_day(first, self.bot.today()) if first else None
+        await tell(interaction, add_chore(self.bot, name, schedule, points, who, day))
 
     @chore.command(name="list", description="What's due and coming up")
     async def show(self, interaction: discord.Interaction):

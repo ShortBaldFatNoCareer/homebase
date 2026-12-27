@@ -35,7 +35,7 @@ def clock_text(hhmm: str) -> str:
 def add(conn, title: str, day: date, today: date, *, at: str | None = None, minutes: int = 60, location: str = "",
         rule: str = "once", user_id: int | None = None) -> int:
     title = title.strip()[:100]
-    rule = recur.parse(rule)
+    rule = recur.parse(rule, day)
     if not title:
         raise UserError("The event needs a title.")
     if not 1 <= minutes <= 1440:

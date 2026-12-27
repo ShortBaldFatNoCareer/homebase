@@ -31,6 +31,13 @@ def _day(day: date) -> str:
     return f"{day:%a %b} {day.day}"
 
 
+def plan_meal(bot, when: date, which: str, title: str, recipe_id: int | None, cook_id: int | None, cook_name: str) -> str:
+    meal_id = meals.plan(bot.conn, when, which, title, recipe_id, cook_id)
+    bot.refresh_dashboard()
+    who = f" ({esc(cook_name)} cooking)" if cook_id else ""
+    return f"🍽️ {_day(when)} {which}: {esc(meals.get(bot.conn, meal_id)['title'])}{who}"
+
+
 class RecipeModal(ui.GatedModal, title="New recipe"):
     name = discord.ui.TextInput(label="Name", max_length=80)
     ingredients = discord.ui.TextInput(label="Ingredients (commas or new lines)", style=discord.TextStyle.paragraph,
@@ -64,11 +71,9 @@ class Meals(commands.Cog):
         if cook and not self.bot.is_member(cook.id):
             raise UserError("The cook needs to be one of the household.")
         when, which = self._date(day), slot.value if slot else "dinner"
-        meal_id = meals.plan(self.bot.conn, when, which, title or "", ui.picked_id(recipe) if recipe else None,
-                             cook.id if cook else None)
-        self.bot.refresh_dashboard()
-        who = f" ({esc(cook.display_name)} cooking)" if cook else ""
-        await say(interaction, f"🍽️ {_day(when)} {which}: {esc(meals.get(self.bot.conn, meal_id)['title'])}{who}", ephemeral=False)
+        text = plan_meal(self.bot, when, which, title or "", ui.picked_id(recipe) if recipe else None,
+                         cook.id if cook else None, cook.display_name if cook else "")
+        await say(interaction, text, ephemeral=False)
 
     @meal.command(name="week", description="The next seven days of meals")
     async def week(self, interaction: discord.Interaction):

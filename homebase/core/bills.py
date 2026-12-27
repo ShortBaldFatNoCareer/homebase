@@ -71,7 +71,7 @@ def _check(conn, name: str, cents: int, payer: int | None) -> None:
 def add(conn, name: str, cents: int, rule: str, start: date, *, category: str = "Other",
         payer: int | None = None, autopay: bool = False) -> int:
     """The first due date is on or after `start`."""
-    name, rule = name.strip()[:60], recur.parse(rule)
+    name, rule = name.strip()[:60], recur.parse(rule, start)
     _check(conn, name, cents, payer)
     with db.tx(conn):
         try:
@@ -91,7 +91,7 @@ def edit(conn, bill_id: int, today: date, *, name: str | None = None, cents: int
         old = get(conn, bill_id)
         new_name = old["name"] if name is None else name.strip()[:60]
         new_cents = old["cents"] if cents is None else cents
-        new_rule = old["rule"] if rule is None else recur.parse(rule)
+        new_rule = old["rule"] if rule is None else recur.parse(rule, start or today)
         new_payer = old["payer"] if payer is None else payer
         _check(conn, new_name, new_cents, new_payer)
         try:
