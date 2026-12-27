@@ -116,11 +116,16 @@ def set_target(conn, user_id: int, days: int, today: date) -> date:
 
 
 def summary(conn, today: date) -> list[str]:
+    """Shared, so it names a planned workout only for someone who shares their plan."""
+    from . import plans  # plans builds on this module
+
     out = []
     for member in db.members(conn):
-        done = week_count(conn, member["user_id"], today)
-        if done:
-            out.append(f"💪 {member['name']}: {done} of {target(conn, member['user_id'], today)} workout days this week")
+        user_id = member["user_id"]
+        done, plan = week_count(conn, user_id, today), plans.shared_today(conn, user_id, today)
+        due = f" · today: {plan.day.name}" if plan and plan.due else ""
+        if done or due:
+            out.append(f"💪 {member['name']}: {done} of {target(conn, user_id, today)} workout days this week{due}")
     return out
 
 
