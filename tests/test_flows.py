@@ -1614,9 +1614,11 @@ def test_a_house_from_before_the_calendar_gets_its_room_once(run):
             lose_room(bot, fake, name, forget=False)
         await home.on_ready()
         assert len(rooms(fake)) == 3  # someone deleted these
+        bot.conn.execute("DELETE FROM settings WHERE key='calendar:message'")  # and started over
         await fake.command(ANN, "setup")
         assert rooms(fake)[:3] == ["wilsons-spot", "calendar", "living-room"] and len(rooms(fake)) == 5
-        assert (await calendar(bot, fake))["id"] != first["id"]
+        again = await calendar(bot, fake)
+        assert again["id"] != first["id"] and again["nonce"] != first["nonce"]  # Discord would look for the old room's message
 
     run(scenario)
 

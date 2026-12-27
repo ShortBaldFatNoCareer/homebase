@@ -87,8 +87,9 @@ async def keep_message(bot, room: str, view: discord.ui.LayoutView, picture: Cal
         except discord.NotFound:
             usable = False
     if not usable:
-        # the nonce makes Discord hand back the same message if we stop before its id is stored and post again
-        message = await channel.send(view=view, file=picture(), silent=True, nonce=f"{room[:4]}{current}")
+        # the nonce makes Discord hand back the same message if we stop before its id is stored and post again. Discord looks
+        # for it in every room, so it has to say which one this is
+        message = await channel.send(view=view, file=picture(), silent=True, nonce=str(channel.id + int(current or 0)))
         with db.tx(conn):
             db.set_setting(conn, f"{room}:message", message.id)
             db.set_setting(conn, f"{room}:format", FORMAT)
