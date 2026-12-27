@@ -67,7 +67,7 @@ Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yea
 ## Wilson
 
 His mood follows what the household earned over the last three days: Napping, Content, Happy, then Zoomies. A treat costs 5 points and gives him a boost,
-up to two a day each. He starts with his own spiderweb bandana. Other outfits cost 80 to 600 points and belong to both of you. He is never sad, hungry or disappointed. On a slow day he naps.
+up to two a day each. He has a bandana for every season and holiday and changes by himself. Other outfits cost 80 to 600 points and belong to both of you. He is never sad, hungry or disappointed. On a slow day he naps.
 
 ## Privacy
 
