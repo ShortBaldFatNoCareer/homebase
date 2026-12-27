@@ -2,10 +2,10 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import charts, ui
+from .. import charts, feed, ui
+from ..bot import say
 from ..core import db, fitness
 from ..core.errors import UserError
-from .notes import thanks_buttons
 from .wilson import cheer
 
 PRIVACY = "Only you see this. Whoever runs the bot's computer can read its database file."
@@ -23,6 +23,7 @@ async def _record(interaction: discord.Interaction, kind: str, minutes: int, not
     result = fitness.log(bot.conn, user_id, kind, minutes, note, bot.now())
     bot.refresh_dashboard()
     text = _reply_text(db.member_name(bot.conn, user_id), kind, minutes, result)
+    await feed.add(bot, text, key=f"workout:{result['id']}", who=[user_id], cheer="workout")
     return text + cheer("workout", int(bot.now().timestamp()))
 
 
@@ -40,9 +41,8 @@ class LogWorkoutModal(ui.GatedModal, title="Log a workout"):
         minutes = self.minutes.value.strip()
         if not minutes.isdecimal():
             raise UserError("Minutes should be a whole number, like 30.")
-        text = await _record(interaction, self.kind.value.strip() or "Workout", int(minutes), self.note.value)
-        await interaction.response.send_message(text, ephemeral=True)
-        await interaction.client.post("home", text, view=ui.persistent(*thanks_buttons(interaction.client, interaction.user.id)))
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await say(interaction, await _record(interaction, self.kind.value.strip() or "Workout", int(minutes), self.note.value))
         await _announce(interaction)
 
 
@@ -76,7 +76,8 @@ class Fitness(commands.Cog):
     @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in fitness.KINDS])
     async def log(self, interaction: discord.Interaction, kind: str, minutes: app_commands.Range[int, 1, 600],
                   note: app_commands.Range[str, 1, 200] | None = None):
-        await interaction.response.send_message(await _record(interaction, kind, minutes, note or ""))
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await say(interaction, await _record(interaction, kind, minutes, note or ""))
         await _announce(interaction)
 
     @group.command(name="week", description="This week's workouts")
@@ -112,7 +113,7 @@ class Fitness(commands.Cog):
         text = f"Removed {discord.utils.escape_markdown(result['kind'])}, {result['minutes']} min."
         if result["points"]:
             text += f" {result['points']} points."
-        await interaction.response.send_message(text, ephemeral=True)
+        await feed.undone(interaction, f"workout:{result['id']}", text)
 
     @group.command(name="weight", description="Privately log your weight, or see recent entries")
     async def weight(self, interaction: discord.Interaction, pounds: app_commands.Range[float, 50, 1000] | None = None):

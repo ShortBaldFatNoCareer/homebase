@@ -197,7 +197,7 @@ async def tell_both(interaction: discord.Interaction, text: str, view: discord.u
     if not interaction.response.is_done():
         await interaction.response.defer(ephemeral=True, thinking=True)
     if await bot.post("home", text, **extra()):
-        await say(interaction, f"Done, it's in {bot.where('home')}.")
+        await say(interaction, f"{text}\n-# You both see this in {bot.where('home')}.")
     else:
         await say(interaction, text, **extra())
 

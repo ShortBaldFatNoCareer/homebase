@@ -19,7 +19,7 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
 | 🧾 bills | Who owes whom in one total, a *Paid* button for each bill, *Paid back* to settle up, and buttons to add, change and remove. One message. |
 | 🎁 rewards | Spend points: what you each have, a *Get* button for each reward, and what's waiting to happen. One message. |
-| 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, what got done |
+| 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, and one running post of what got done |
 | 🛒 groceries | One shared list, tap to add or check off. One message. |
 | 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |
 
@@ -52,7 +52,7 @@ What you add, change or remove is told in the chat, and Discord's own Events lis
 | When | What happens |
 |---|---|
 | 8 AM | Wilson says good morning with a real photo of himself, today's list, any note your partner left you, and where he went in his dream |
-| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks when your partner did something. The last chore of the day gets a picnic, and a new level a happy dance |
+| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks in the chat when your partner did something. The last chore of the day gets a picnic, and a new level a happy dance |
 | When plans change | Tap Add event or Change in the calendar room. An hour before anything with a time, you both get a reminder |
 | Evening | A quiet reminder if Wilson's dinner isn't logged. Stuck on dinner? ☰ More > Wilson picks dinner |
 | 9 PM | He curls up: what you got done together, what's on tomorrow, goodnight |

@@ -319,12 +319,12 @@ TOPICS = {
               "• {guide} shows you around.\n"
               "• {dashboard} is today. Tap a thing when it's done.\n"
               "• Tap **➕ Add** there to put anything in.\n"
-              "• Tapped by mistake? **↩️ Undo** there takes back your latest chore, dinner, workout, task or care for Wilson.\n"
+              "• Tapped by mistake? **↩️ Undo** there takes back a chore, dinner, workout, task or care for Wilson from the last two days.\n"
               "• **☰ More** has your points, the week so far and the rest."),
     "chores": ("🧹", "Chores & points",
                "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
                "• Can't choose? **🎲 Pick for me** does it for you.\n"
-               "• Did it together? Tap **🤝 We did it together** on the post in {home}.\n"
+               "• Did it together? Tap **🤝 We did it together** on the answer you get.\n"
                "• Add one with **➕ Add** > Chore. See them all with **☰ More** > All chores.\n"
                "• Tap **💛 Thanks** under something your partner did.\n"
                "• Going away? **☰ More** > Away pauses streaks.\n"

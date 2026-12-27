@@ -6,13 +6,11 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import ui
+from .. import feed, ui
 from ..bot import say
 from ..core import db, meals
 from ..core.errors import UserError
-from .chores import tell
 from .groceries import changed as groceries_changed
-from .notes import thanks_buttons
 from .wilson import cheer
 
 Slot = app_commands.Choice[str] | None
@@ -50,9 +48,10 @@ async def cooked(interaction: discord.Interaction, meal_id: int) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
     done = meals.cook(bot.conn, meal_id, interaction.user.id, bot.now())
     bot.refresh_dashboard()
-    earned = f" +{done['points']} points" if done["points"] else ""
-    await tell(interaction, f"🍳 {esc(db.member_name(bot.conn, interaction.user.id))} cooked {esc(done['title'])}.{earned}{cheer('meal', meal_id)}",
-               ui.persistent(*thanks_buttons(bot, interaction.user.id), UncookButton(meal_id, done["rev"])))
+    earned = f" · +{done['points']} pts" if done["points"] else ""
+    text = f"🍳 {esc(db.member_name(bot.conn, interaction.user.id))} cooked **{esc(done['title'])}**{earned}"
+    await feed.add(bot, text, key=f"meal:{meal_id}", who=[interaction.user.id], cheer="meal")
+    await say(interaction, text + cheer("meal", meal_id), view=ui.persistent(UncookButton(meal_id, done["rev"])))
     await announce(bot, interaction.user.id)
 
 
@@ -83,8 +82,7 @@ class UncookButton(ui.GatedButton, template=r"hb:meal:undo:(?P<id>\d+):(?P<rev>\
         bot = interaction.client
         title = meals.uncook(bot.conn, self.meal_id, bot.now(), self.rev)
         who = esc(db.member_name(bot.conn, interaction.user.id))
-        await interaction.response.edit_message(content=f"↩️ {who} undid cooking {esc(title)}.", view=None)
-        bot.refresh_dashboard()
+        await feed.undone(interaction, f"meal:{self.meal_id}", f"↩️ {who} undid cooking {esc(title)}.")
 
 
 class RecipeModal(ui.GatedModal, title="New recipe"):

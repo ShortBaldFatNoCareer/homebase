@@ -80,6 +80,7 @@ class HomebaseBot(commands.Bot):
         self.conn = conn if conn is not None else db.connect(cfg.db_path)
         self.jobs: list[Job] = []
         self.chart_lock = asyncio.Lock()
+        self.feed_lock = asyncio.Lock()
         self.refreshers: list[Callable[[], Awaitable[None]]] = []  # one for each living message
         self._refresh_task: asyncio.Task | None = None
 
@@ -113,8 +114,14 @@ class HomebaseBot(commands.Bot):
         channel = self.get_channel(int(channel_id)) if channel_id else None
         return channel if isinstance(channel, discord.TextChannel) else None
 
-    async def post(self, channel: str, text: str | None = None, *, ping: list[int] = (), quiet_ok: bool = False, **kwargs) -> discord.Message | None:
-        """Post to a household channel. Never raises. Pings are dropped in quiet hours unless quiet_ok."""
+    async def post(self, channel: str, text: str | None = None, *, ping: list[int] = (), quiet_ok: bool = False, **kwargs) -> discord.Message | bool | None:
+        """Post to a household channel. Never raises. Pings are dropped in quiet hours unless quiet_ok.
+
+        A plain line for #home, with nobody to ping and nothing attached, joins the running post there instead.
+        """
+        if channel == "home" and text and not ping and not kwargs:
+            from . import feed
+            return await feed.add(self, text)
         target = self.home_channel(channel)
         if target is None:
             log.warning("no #%s channel yet; run /setup", channel)

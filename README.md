@@ -46,7 +46,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 |---|---|
 | Tapped by mistake | **↩️ Undo**, or `/undo` |
 | Finish a chore | tap it in #✅・today, or `/chore done`. Can't choose? **🎲 Pick for me** |
-| Say thank you | **💛 Thanks** under what your partner did, in #💬・chat |
+| Say thank you | **💛 Thanks** under the list of what got done, in #💬・chat |
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout**, or `/fit log` |
@@ -64,7 +64,7 @@ Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yea
 
 - Chores pay what you set (1-50). Cooking dinner pays 20. A workout of 10+ minutes pays 10, once a day, up to 5 a week, plus 15 for hitting your own weekly target. Project tasks pay 1-20.
 - If the household earns 400 in a week, you both get 25 more. There is no weekly winner, and nothing takes points away for a missed chore.
-- Points land at once. Either of you can undo a chore for 48 hours.
+- Points land at once. Either of you can undo what the other tapped, for 48 hours.
 - Buying a reward takes the points right away. Your partner marks it fulfilled or declines it, and declining refunds it.
 - Levels come from everything you've earned, so spending never lowers them.
 

@@ -52,6 +52,11 @@ def reverse(conn, ref: str, note: str, now: datetime) -> bool:
     return added
 
 
+def paid(conn, ref: str) -> bool:
+    row = conn.execute("SELECT delta FROM ledger WHERE ref=?", (ref,)).fetchone()
+    return bool(row and row["delta"])
+
+
 def _insert(conn, user_id, delta, xp, category, ref, note, local_date, now) -> bool:
     cur = conn.execute(
         "INSERT INTO ledger(user_id,delta,xp,category,ref,note,local_date,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(ref) DO NOTHING",
