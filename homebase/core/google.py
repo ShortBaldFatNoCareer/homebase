@@ -36,6 +36,7 @@ class Push:
     ours: dict | None = None  # what we will have said once this is through
     etag: str = ""
     last: bool = False  # a delete that nothing has to be checked for afterwards
+    again: bool = False  # an insert that may have arrived the first time
 
 
 @dataclass
@@ -234,10 +235,10 @@ def _compare_one(conn, out: Round, link, item: Item | None, today: date, tz: tzi
 
 def _merge(conn, out: Round, link, item: Item, today: date, tz: tzinfo) -> None:
     event_id, now, ours = link["event_id"], content(link), json.loads(link["ours"])
-    theirs, sent = json.loads(link["theirs"] or link["ours"]), json.loads(link["sent"] or "{}")
+    theirs, sent = json.loads(link["theirs"] or link["ours"]), json.loads(link["sent"] or "[]")
     for field in FIELDS:
-        if field in sent and item.content[field] == sent[field]:  # our own words, back from a send whose answer got lost
-            ours[field] = theirs[field] = sent[field]
+        if item.content[field] != theirs[field] and item.content[field] in [said.get(field) for said in sent]:
+            ours[field] = theirs[field] = item.content[field]  # our own words, back from a send whose answer got lost
     from_google = {f: item.content[f] for f in FIELDS if item.content[f] != theirs[f]}
     from_here = {f: now[f] for f in FIELDS if now[f] != ours[f] and f not in from_google}
     new = {**dict(link), **columns(from_google)}
@@ -250,24 +251,31 @@ def _merge(conn, out: Round, link, item: Item, today: date, tz: tzinfo) -> None:
         if lines := events.changes(link, new, today):
             out.news.append(f"✏️ {link['title']}: {', '.join(lines)}")
     _link(conn, event_id, item, {**ours, **from_google})
+    waiting = sent if item.updated == link["updated"] else []  # what went out since Google last looked different
+    if from_here and from_here not in waiting:
+        waiting = [*waiting, from_here]
+    conn.execute("UPDATE google_events SET sent=? WHERE event_id=?", (json.dumps(waiting), event_id))
     if not from_here:
         return
     out.pushes.append(Push("patch", event_id, item.id, body(from_here, tz, item.content["when"]), {**ours, **from_google, **from_here}, item.etag))
-    conn.execute("UPDATE google_events SET sent=? WHERE event_id=?", (json.dumps(from_here), event_id))
 
 
 def _insert(conn, out: Round, row, tz: tzinfo) -> None:
     """The id is ours and stored first, so an answer that gets lost can't lead to a second copy."""
     row = dict(row)
     event_id, said = row.get("event_id", row["id"]), content(row)
-    google_id = row.get("google_id") if row.get("theirs", "") is None else uuid.uuid4().hex
-    conn.execute("INSERT OR REPLACE INTO google_events(event_id,google_id,ours) VALUES(?,?,?)", (event_id, google_id, json.dumps(said)))
+    again = "google_id" in row
+    if again:
+        google_id, first_said = row["google_id"], json.loads(row["ours"])
+    else:
+        google_id, first_said = uuid.uuid4().hex, said
+        conn.execute("INSERT INTO google_events(event_id,google_id,ours) VALUES(?,?,?)", (event_id, google_id, json.dumps(said)))
     sent = {key: value for key, value in body(said, tz).items() if value is not None}
     for name in ("start", "end"):
         sent[name] = {key: value for key, value in sent[name].items() if value is not None}
     if row["skips"]:
         sent["recurrence"] = events.recurrence(row, tz)
-    out.pushes.append(Push("insert", event_id, google_id, {"id": google_id, **sent}, said))
+    out.pushes.append(Push("insert", event_id, google_id, {"id": google_id, **sent}, first_said, again=again))
 
 
 def done(conn, push: Push, item: Item | None, today: date) -> Round:
@@ -286,6 +294,8 @@ def done(conn, push: Push, item: Item | None, today: date) -> Round:
         elif push.kind == "check":  # a changed day that fell back to its series still answers, as one of the series
             if link["instance"] and item.content != json.loads(link["theirs"]):
                 _gone(conn, out, link, today)
+        elif push.again:  # it may be the first one, and changed since. The next round compares it with what we said then
+            _link(conn, push.event_id, replace(item, content=push.ours), push.ours)
         elif push.ours:
             _link(conn, push.event_id, item, push.ours)
     return out

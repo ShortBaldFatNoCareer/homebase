@@ -428,6 +428,47 @@ def test_our_own_words_coming_back_never_beat_a_newer_edit(conn, sync):
     sync(scenario)
 
 
+@pytest.mark.parametrize("change_there", [False, True])
+def test_a_lost_answer_and_a_lagging_list_together(conn, sync, change_there):
+    async def scenario(fake, cog, told):
+        fake.lose_answer = True
+        event_id = add(conn, at="9am")
+        await cog.sync()
+        if change_there:
+            fake.change(fake.shows()["Dentist"]["id"], summary="Vet", **timed("2027-01-13", "11:00"))
+        else:
+            events.edit(conn, event_id, TODAY, title="Vet", at="11am")
+        fake.stale = []
+        await cog.sync()
+        fake.stale = None
+        await settle(fake, cog)
+        assert ours(conn)["Vet"]["time"] == "11:00" and "T11:00" in fake.shows()["Vet"]["start"]["dateTime"] and len(fake.events) == 1
+
+        fake.stale, fake.lose_answer = fake.visible(), True
+        events.edit(conn, event_id, TODAY, title="Vet again")
+        await cog.sync()
+        events.edit(conn, event_id, TODAY, title="Vet for Wilson")
+        await cog.sync()
+        fake.stale = None
+        await settle(fake, cog)
+        assert list(ours(conn)) == ["Vet for Wilson"] == list(fake.shows())
+
+        request = cog.client._request
+
+        async def garbled(method, url, **kwargs):
+            status, found = await request(method, url, **kwargs)
+            return status, {} if method == "PATCH" else found
+
+        cog.client._request = garbled
+        events.edit(conn, event_id, TODAY, title="Still here")
+        await cog.sync()
+        cog.client._request = request
+        await settle(fake, cog)
+        assert list(ours(conn)) == ["Still here"] == list(fake.shows())
+
+    sync(scenario)
+
+
 def test_twins_share_a_place_and_a_series_is_no_twin_of_one_evening(conn, sync):
     async def scenario(fake, cog, told):
         for title, more in (("Yoga", {"rule": "weekly:wed"}), ("Dinner", {}), ("Show", {"location": "Hall"})):
@@ -493,10 +534,10 @@ def test_series_from_elsewhere_and_with_an_end(conn, sync):
 
 @pytest.mark.parametrize("seed", range(40))
 def test_whatever_both_sides_do_they_end_up_the_same(conn, sync, seed):
-    """Random edits on both sides, also in the middle of a round, while Google fails and loses answers."""
+    """Random edits on both sides, also in the middle of a round, while Google fails, loses answers and lags behind."""
     async def scenario(fake, cog, told):
         pick, send = random.Random(seed), cog._send
-        names, removed = itertools.count(), set()
+        names, removed, twins = itertools.count(), set(), {}  # ids on either side, and which belong together
 
         def here():
             title, rows = f"L{next(names)}", events.active(conn)
@@ -518,7 +559,7 @@ def test_whatever_both_sides_do_they_end_up_the_same(conn, sync, seed):
                 return fake.add(title, when)
             event_id = pick.choice(live)["id"]
             if what == "remove":
-                removed.update(row[0] for row in conn.execute("SELECT event_id FROM google_events WHERE google_id=?", (event_id,)))
+                removed.add(event_id)
                 return fake.remove(event_id)
             fake.change(event_id, **(when if what == "when" else {what: title}))
 
@@ -530,20 +571,24 @@ def test_whatever_both_sides_do_they_end_up_the_same(conn, sync, seed):
                 here()
             return answer
 
-        cog._send = meanwhile
+        cog._send, before = meanwhile, []
         for _ in range(15):
             for _ in range(pick.randint(0, 2)):
                 pick.choice([here, there])()
             fake.fail = {pick.choice(["GET", "POST", "PATCH", "DELETE"]): [(500, "x")]} if pick.random() < 0.2 else {}
             fake.lose_answer = pick.random() < 0.2
+            fake.stale = before if pick.random() < 0.2 else None
+            before = fake.visible()
             await cog.sync()
-        cog._send, fake.fail, fake.lose_answer = send, {}, False
+            twins.update(tuple(row) for row in conn.execute("SELECT event_id, google_id FROM google_events"))
+        cog._send, fake.fail, fake.lose_answer, fake.stale = send, {}, False, None
         for _ in range(3):
             await settle(fake, cog)
         said = [sorted((google.content(row) for row in events.active(conn)), key=str),
                 sorted((google.read(item, TZ).content for item in fake.shows().values()), key=str)]
         assert said[0] == said[1]
-        lost = {row[0] for row in conn.execute("SELECT id FROM events WHERE active=0")} - removed
-        assert not lost
+        gone = {row[0] for row in conn.execute("SELECT id FROM events WHERE active=0")}
+        removed |= {twins.get(event_id) for event_id in removed}  # a lagging list can show a removed one again for a round
+        assert not [event_id for event_id in gone if not {event_id, twins.get(event_id)} & removed]
 
     sync(scenario)

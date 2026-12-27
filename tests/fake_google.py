@@ -49,7 +49,7 @@ class FakeGoogle:
     # ---- what people do in Google's own app
     def save(self, event):
         number = next(self.stamps)
-        event |= {"updated": f"2027-01-01T00:{number // 60:02d}:{number % 60:02d}.000Z", "etag": f'"{number}"', "status": event.get("status", "confirmed")}
+        event |= {"kind": "calendar#event", "updated": f"2027-01-01T00:{number // 60:02d}:{number % 60:02d}.000Z", "etag": f'"{number}"', "status": event.get("status", "confirmed")}
         self.events[event["id"]] = event
         return event
 

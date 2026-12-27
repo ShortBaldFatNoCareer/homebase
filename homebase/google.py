@@ -49,8 +49,6 @@ class Google:
         items, page = [], {}
         while True:
             found = await self._call("GET", "", params={"maxResults": "2500", "eventTypes": "default", "fields": FIELDS, **page})
-            if "kind" not in found:  # never take a broken answer for an empty calendar
-                raise Unreachable("no list in the answer")
             items += found.get("items", [])
             if not found.get("nextPageToken"):
                 return items
@@ -75,6 +73,8 @@ class Google:
         headers = {**(headers or {}), "Authorization": f"Bearer {await self._sign_in()}"}
         status, found = await self._request(method, self._events + path, headers=headers, **kwargs)
         if status < 300:
+            if method != "DELETE" and "kind" not in found:  # never take a broken answer for an empty calendar or a removed event
+                raise Unreachable("the answer makes no sense")
             return found
         if status in gone:
             return None
