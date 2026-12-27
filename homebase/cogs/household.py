@@ -20,8 +20,9 @@ CATEGORY = "🐾 Wilson's House"
 # internal key -> (name, topic), used only when the channel is first made so renames stick
 LOOKS = {
     "guide": ("📖・start-here", "How everything works, and the house rules."),
-    "dashboard": ("✅・today", "Do things here. Tap what you did: chores, dinner, workouts, bills and Wilson."),
+    "dashboard": ("✅・today", "Do things here. Tap what you did: chores, dinner, workouts and Wilson."),
     "calendar": ("📅・calendar", "What's coming up. Tap to add something."),
+    "bills": ("🧾・bills", "Tap when a bill is paid, and see who owes whom."),
     "rewards": ("🎁・rewards", "Spend your points here."),
     "home": ("💬・chat", "Talk here. Wilson also posts what got done. New here? Open start-here, at the top."),
     "groceries": ("🛒・groceries", "The shopping list. Tap to add something or tick it off."),

@@ -1,3 +1,4 @@
+import re
 from datetime import date, time, timedelta
 
 import discord
@@ -19,36 +20,79 @@ def _name(text: str) -> str:
     return discord.utils.escape_markdown(text)
 
 
-def _pay(interaction: discord.Interaction, instance_id: int, rev: int, cents: int | None) -> tuple[str, discord.ui.View]:
+def owed_line(conn) -> str:
+    """Who owes whom over all bills together, or nothing when it's even."""
+    if (now := bills.owed(conn)) is None:
+        return ""
+    debtor, creditor, cents = now
+    return f"{_name(db.member_name(conn, debtor))} owes {_name(db.member_name(conn, creditor))} **{bills.money(cents)}**"
+
+
+def in_all(conn) -> str:
+    """The total as a line under a post. Nothing while one person lives here alone."""
+    return f"\n⚖️ In all, {owed_line(conn) or 'you two are even'}." if len(db.members(conn)) > 1 else ""
+
+
+def split_words(conn, row, me: int | None = None) -> str:
+    """How a bill is split, in words parse_split reads back. Nothing when it's half each."""
+    if row["split_user"] is None:
+        return ""
+    who = "me" if row["split_user"] == me else db.member_name(conn, row["split_user"])
+    return who if row["split_pct"] == 100 else f"{who} {row['split_pct']}%"
+
+
+def split_text(conn, row) -> str:
+    if row["split_user"] is None:
+        return "half each"
+    parts = [(m["name"], row["split_pct"] if m["user_id"] == row["split_user"] else 100 - row["split_pct"]) for m in db.members(conn)]
+    return ", ".join(f"{_name(name)} {percent}%" for name, percent in parts)
+
+
+def parse_split(bot, text: str, me: int) -> tuple[int | None, int]:
+    """Empty or "half": half each. "me 60" or "ann 60%": that person pays 60%. A person alone: all of it."""
+    if text.casefold() in ("", "half", "half each", "even", "evenly", "50/50"):
+        return bills.EVEN
+    if text.casefold() in (m["name"].casefold() for m in db.members(bot.conn)):  # it may end in a number
+        return ui.person(bot, text, me), 100
+    match = re.fullmatch(r"(.*?)\s*(\d{1,3})\s*%?", text)
+    who, percent = (match[1] or "me", int(match[2])) if match else (text, 100)
+    return ui.person(bot, who, me), percent
+
+
+def _pay(interaction: discord.Interaction, instance_id: int, rev: int, cents: int | None, payer: int, bill_id: int | None = None) -> tuple[str, discord.ui.View]:
     bot = interaction.client
-    paid = bills.pay(bot.conn, instance_id, rev, interaction.user.id, cents, bot.now())
+    paid = bills.pay(bot.conn, instance_id, rev, payer, cents, bot.now(), bill_id)
     bot.refresh_dashboard()
-    text = f"✅ {_name(paid['name'])} paid: {bills.money(paid['cents'])} by {db.member_name(bot.conn, interaction.user.id)}."
+    text = f"✅ {_name(paid['name'])} paid: {bills.money(paid['cents'])} by {_name(db.member_name(bot.conn, payer))}."
+    row = bills.instance(bot.conn, instance_id)
+    if row["owed_cents"]:
+        text += f" {_name(db.member_name(bot.conn, row['owed_by']))}'s part is {bills.money(row['owed_cents'])}."
+    text += in_all(bot.conn)
     if paid["next_due"]:
-        text += f" Next one {_day(paid['next_due'])}."
+        text += f"\nNext one {_day(paid['next_due'])}."
     return text, ui.persistent(UnpayButton(instance_id, paid["rev"]))
 
 
 def add_bill(bot, name: str, cents: int, rule: str, first: date, *, category: str = "Other",
-             payer: int | None = None, autopay: bool = False) -> str:
-    bill_id = bills.add(bot.conn, name, cents, rule, first, category=category, payer=payer, autopay=autopay)
+             payer: int | None = None, autopay: bool = False, split: tuple[int | None, int] = bills.EVEN) -> str:
+    bill_id = bills.add(bot.conn, name, cents, rule, first, category=category, payer=payer, autopay=autopay, split=split)
     bot.refresh_dashboard()
     row = next(r for r in bills.open_instances(bot.conn) if r["bill_id"] == bill_id)
     return (f"🧾 Added {_name(row['name'])}: {bills.money(cents)}, {recur.describe(row['rule'])}, "
-            f"first due {_day(date.fromisoformat(row['due']))}.")
+            f"first due {_day(date.fromisoformat(row['due']))}, {split_text(bot.conn, row)}.")
 
 
-class AmountModal(ui.GatedModal, title="Confirm the amount"):
-    amount = discord.ui.TextInput(label="Amount paid", max_length=20)
+def paid_form(bot, row):
+    """How much, and who paid. Filled in, so a bill that went as expected is one more tap."""
+    from .quick import Field, Form, QuickModal  # quick imports this module
 
-    def __init__(self, instance_id: int, rev: int, cents: int):
-        super().__init__()
-        self.instance_id, self.rev = instance_id, rev
-        self.amount.default = bills.money(cents)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        text, view = _pay(interaction, self.instance_id, self.rev, bills.parse_money(self.amount.value))
+    async def save(interaction: discord.Interaction, amount: str, who: str) -> None:
+        payer = ui.person(bot, who or "me", interaction.user.id)
+        text, view = _pay(interaction, row["id"], row["rev"], bills.parse_money(amount), payer, row["bill_id"])
         await ui.tell_both(interaction, text, view)
+
+    return QuickModal(Form(f"Paid: {row['name']}", (Field("How much was it?", "45", True, 20), Field("Who paid?", "me, or a name")),
+                           save), (bills.money(row["cents"]), "me"))
 
 
 class PaidButton(ui.GatedButton, template=r"hb:bill:paid:(?P<bill>\d+):(?P<id>\d+):(?P<rev>\d+)"):
@@ -66,11 +110,7 @@ class PaidButton(ui.GatedButton, template=r"hb:bill:paid:(?P<bill>\d+):(?P<id>\d
         # instance ids can be reused after an undo, so the bill has to match too
         if row["bill_id"] != self.bill_id or row["status"] != "open" or row["rev"] != self.rev:
             raise UserError("That one is already taken care of.")
-        if row["autopay"]:
-            await interaction.response.send_modal(AmountModal(self.instance_id, self.rev, row["cents"]))
-            return
-        text, view = _pay(interaction, self.instance_id, self.rev, None)
-        await ui.tell_both(interaction, text, view)
+        await interaction.response.send_modal(paid_form(interaction.client, row))
 
 
 class UnpayButton(ui.GatedButton, template=r"hb:bill:unpay:(?P<id>\d+):(?P<rev>\d+)"):
@@ -87,8 +127,48 @@ class UnpayButton(ui.GatedButton, template=r"hb:bill:unpay:(?P<id>\d+):(?P<rev>\
         if bills.instance(bot.conn, self.instance_id)["rev"] != self.rev:
             raise UserError("That payment has already changed.")
         name = bills.unpay(bot.conn, self.instance_id, bot.now())
+        now = "is open again" if bills.instance(bot.conn, self.instance_id)["active"] else "wasn't paid after all"
         bot.refresh_dashboard()
-        await interaction.response.edit_message(content=f"↩️ {_name(name)} is open again.", view=None)
+        await interaction.response.edit_message(content=f"↩️ {_name(name)} {now}.{in_all(bot.conn)}", view=None)
+
+
+async def pay_back(interaction: discord.Interaction, amount: str, owes: int) -> None:
+    bot = interaction.client
+    cents = bills.parse_money(amount)
+    payback = bills.pay_back(bot.conn, cents, bot.now(), owes)
+    bot.refresh_dashboard()
+    other = next(m["name"] for m in db.members(bot.conn) if m["user_id"] != owes)
+    text = f"💸 {_name(db.member_name(bot.conn, owes))} paid {_name(other)} back {bills.money(cents)}.{in_all(bot.conn)}"
+    await ui.tell_both(interaction, text, ui.persistent(UndoPayBackButton(payback)))
+
+
+def pay_back_form(bot):
+    """The whole total, filled in. A smaller amount is fine too."""
+    from .quick import Field, Form, QuickModal  # quick imports this module
+
+    if (now := bills.owed(bot.conn)) is None:
+        raise UserError("You two are even, so there's nothing to pay back.")
+    debtor, creditor, cents = now
+    form = Form("Paid back", (Field(ui.clip(f"How much did {db.member_name(bot.conn, debtor)} pay back?", 45), "45", True, 20),),
+                lambda interaction, amount: pay_back(interaction, amount, debtor))
+    return QuickModal(form, (bills.money(cents),))
+
+
+class UndoPayBackButton(ui.GatedButton, template=r"hb:bill:unback:(?P<id>\d+)"):
+    def __init__(self, payback_id: int):
+        super().__init__(discord.ui.Button(label="Undo", emoji="↩️", custom_id=f"hb:bill:unback:{payback_id}"))
+        self.payback_id = payback_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["id"]))
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        bot = interaction.client
+        cents = bills.undo_pay_back(bot.conn, self.payback_id, bot.now())
+        bot.refresh_dashboard()
+        await interaction.response.edit_message(
+            content=f"↩️ The {bills.money(cents)} wasn't paid back after all.{in_all(bot.conn)}", view=None)
 
 
 class Bills(commands.Cog):
@@ -130,17 +210,18 @@ class Bills(commands.Cog):
     # ---- commands
     @group.command(name="add", description="Add a bill")
     @app_commands.describe(amount="Expected amount, like 45 or $1,200", due="First due date: 1/15, friday, 2027-02-01",
-                           autopay="Paid automatically; you just confirm the amount")
+                           autopay="Paid automatically; you just confirm the amount", split="Half each, or like: me 60")
     @app_commands.choices(repeats=REPEATS)
     @app_commands.autocomplete(category=category_choices)
     async def add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 60],
                   amount: app_commands.Range[str, 1, 20], due: app_commands.Range[str, 1, 20], repeats: str = "monthly",
-                  category: app_commands.Range[str, 1, 40] = "Other", payer: discord.Member | None = None, autopay: bool = False):
+                  category: app_commands.Range[str, 1, 40] = "Other", payer: discord.Member | None = None, autopay: bool = False,
+                  split: app_commands.Range[str, 1, 60] = ""):
         cents = bills.parse_money(amount)
         first = ui.parse_day(due, self.bot.today())
         await interaction.response.send_message(add_bill(
             self.bot, name, cents, events.rule_for(repeats, first), first, category=category,
-            payer=payer.id if payer else None, autopay=autopay))
+            payer=payer.id if payer else None, autopay=autopay, split=parse_split(self.bot, split.strip(), interaction.user.id)))
 
     @group.command(name="list", description="Open bills")
     async def list_(self, interaction: discord.Interaction):
@@ -150,16 +231,21 @@ class Bills(commands.Cog):
             payer = f" · {db.member_name(self.bot.conn, r['payer'])}" if r["payer"] else ""
             auto = " · autopay" if r["autopay"] else ""
             rows.append(f"{_day(date.fromisoformat(r['due']))}: **{_name(r['name'])}** {bills.money(r['cents'])}{payer}{auto}")
-        await interaction.response.send_message(embed=ui.embed("🧾 Bills", ui.lines(rows, limit=4000, empty="No open bills.")))
+        await interaction.response.send_message(embed=ui.embed("🧾 Bills", ui.lines(rows, limit=3900, empty="No open bills.") + in_all(self.bot.conn)))
 
     @group.command(name="paid", description="Mark a bill as paid")
-    @app_commands.describe(amount="Only if it differs from the expected amount")
+    @app_commands.describe(amount="Only if it differs from the expected amount", by="Who paid, if it wasn't you")
     @app_commands.autocomplete(bill=open_choices)
-    async def paid(self, interaction: discord.Interaction, bill: str, amount: app_commands.Range[str, 1, 20] | None = None):
+    async def paid(self, interaction: discord.Interaction, bill: str, amount: app_commands.Range[str, 1, 20] | None = None,
+                   by: discord.Member | None = None):
         row = bills.instance(self.bot.conn, ui.picked_id(bill))
         cents = bills.parse_money(amount) if amount else None
-        text, view = _pay(interaction, row["id"], row["rev"], cents)
+        text, view = _pay(interaction, row["id"], row["rev"], cents, (by or interaction.user).id)
         await interaction.response.send_message(text, view=view)
+
+    @group.command(name="payback", description="One of you paid the other back")
+    async def payback(self, interaction: discord.Interaction):
+        await interaction.response.send_modal(pay_back_form(self.bot))
 
     @group.command(name="skip", description="Skip this one (nothing was due)")
     @app_commands.autocomplete(bill=open_choices)
@@ -170,13 +256,14 @@ class Bills(commands.Cog):
         await interaction.response.send_message(f"⏭️ Skipped {_name(name)} for {_day(date.fromisoformat(row['due']))}.")
 
     @group.command(name="edit", description="Change a bill")
-    @app_commands.describe(due="New date for the next payment")
+    @app_commands.describe(due="New date for the next payment", split="Like: half, or me 60")
     @app_commands.choices(repeats=REPEATS)
     @app_commands.autocomplete(bill=bill_choices, category=category_choices)
     async def edit(self, interaction: discord.Interaction, bill: str, name: app_commands.Range[str, 1, 60] | None = None,
                    amount: app_commands.Range[str, 1, 20] | None = None, due: app_commands.Range[str, 1, 20] | None = None,
                    repeats: str | None = None, category: app_commands.Range[str, 1, 40] | None = None,
-                   payer: discord.Member | None = None, autopay: bool | None = None):
+                   payer: discord.Member | None = None, autopay: bool | None = None,
+                   split: app_commands.Range[str, 1, 60] | None = None):
         bill_id, today = ui.picked_id(bill), self.bot.today()
         start = ui.parse_day(due, today) if due else None
         rule = None
@@ -185,7 +272,8 @@ class Bills(commands.Cog):
             anchor = start or (date.fromisoformat(current[0]) if current else today)
             rule = events.rule_for(repeats, anchor)
         bills.edit(self.bot.conn, bill_id, today, name=name, cents=bills.parse_money(amount) if amount else None, rule=rule,
-                   start=start, category=category, payer=payer.id if payer else None, autopay=autopay)
+                   start=start, category=category, payer=payer.id if payer else None, autopay=autopay,
+                   split=parse_split(self.bot, split.strip(), interaction.user.id) if split else None)
         self.bot.refresh_dashboard()
         row = bills.get(self.bot.conn, bill_id)
         await interaction.response.send_message(f"🧾 Updated {_name(row['name'])}: {bills.money(row['cents'])}.")
@@ -209,5 +297,5 @@ class Bills(commands.Cog):
 async def setup(bot):
     cog = Bills(bot)
     await bot.add_cog(cog)
-    bot.add_dynamic_items(PaidButton, UnpayButton)
+    bot.add_dynamic_items(PaidButton, UndoPayBackButton, UnpayButton)
     bot.add_job("bill_reminders", time(9, 0), cog.remind, grace=timedelta(hours=11))

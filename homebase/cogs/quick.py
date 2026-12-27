@@ -10,7 +10,7 @@ from .. import ui
 from ..bot import CHANNELS, HomebaseBot, say
 from ..core import bills, db, meals, projects, recur
 from ..core.errors import UserError
-from .bills import add_bill
+from .bills import add_bill, parse_split
 from .chores import add_chore, tell
 from .groceries import add_and_reply
 from .meals import plan_meal
@@ -70,20 +70,6 @@ def whole_number(text: str, default: int) -> int:
     return int(text)
 
 
-def _person(bot: HomebaseBot, text: str, me: int) -> int | None:
-    """"me" or the start of a name -> that member's id; empty -> None."""
-    typed = text.casefold()
-    if not typed:
-        return None
-    if typed == "me":
-        return me
-    members = db.members(bot.conn)
-    found = [m["user_id"] for m in members if m["name"].casefold().startswith(typed)]
-    if len(found) != 1:
-        raise UserError(f"I don't know who \"{text}\" is. Try me, or {' or '.join(m['name'] for m in members)}.")
-    return found[0]
-
-
 async def _thinking(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
 
@@ -93,7 +79,7 @@ def chore_owner(bot: HomebaseBot, who: str, me: int) -> str:
         return "anyone"
     if who.casefold() in ("turns", "take turns", "both", "rotate"):
         return "rotate"
-    return str(_person(bot, who, me))
+    return str(ui.person(bot, who, me))
 
 
 async def save_chore(interaction, name: str, often: str, points: str, who: str) -> None:
@@ -106,7 +92,7 @@ async def save_chore(interaction, name: str, often: str, points: str, who: str) 
 async def save_dinner(interaction, title: str, day: str, cook: str) -> None:
     bot = interaction.client
     when = ui.parse_day(day or "today", bot.today())
-    cook_id = _person(bot, cook, interaction.user.id)
+    cook_id = ui.person(bot, cook, interaction.user.id)
     # naming a saved recipe attaches it, so its ingredients can go on the list
     recipe = next((r["id"] for r in meals.recipes(bot.conn) if r["name"].casefold() == title.casefold()), None)
     text = plan_meal(bot, when, "dinner", title, recipe, cook_id, db.member_name(bot.conn, cook_id) if cook_id else "")
@@ -125,11 +111,11 @@ async def save_event(interaction, title: str, day: str, at: str, place: str, oft
     await bot.get_cog("Events").create(interaction, title, first, at, rule, location=place)
 
 
-async def save_bill(interaction, name: str, amount: str, due: str, often: str) -> None:
+async def save_bill(interaction, name: str, amount: str, due: str, often: str, split: str) -> None:
     bot = interaction.client
     cents = bills.parse_money(amount)
     first = ui.parse_day(due, bot.today())
-    text = add_bill(bot, name, cents, often or "monthly", first)
+    text = add_bill(bot, name, cents, often or "monthly", first, split=parse_split(bot, split, interaction.user.id))
     await _thinking(interaction)
     await tell(interaction, text)
 
@@ -175,7 +161,8 @@ FORMS = {
         Field("Bill", "Electric", True),
         Field("How much?", "45 or $1,200", True, 20),
         Field("When is it due?", DAY, True, 20),
-        Field("How often?", "Empty means monthly. Or: once, yearly")), save_bill),
+        Field("How often?", "Empty means monthly. Or: once, yearly"),
+        Field("How do you split it?", "Empty means half each. Or: me 60, if you pay 60%")), save_bill),
 }
 NEW_PROJECT = Form("New project", (Field("Project name", "Paint the bedroom", True), *TASK_FIELDS), save_project)
 
@@ -326,7 +313,7 @@ class PlanDinnerButton(ui.GatedButton, template=r"hb:quick:dinner"):
         await interaction.response.send_modal(QuickModal(FORMS["dinner"]))
 
 
-# key: (emoji, title, text). {guide}, {home}, {dashboard}, {calendar}, {rewards}, {groceries}, {photos} become channel mentions.
+# key: (emoji, title, text). {guide}, {home}, {dashboard}, {calendar}, {bills}, {rewards}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
               "• {guide} shows you around.\n"
@@ -359,9 +346,12 @@ TOPICS = {
                  "• Something with a time gets a reminder an hour before.\n"
                  "• Looking forward to a trip? `/event add` can count down the days."),
     "bills": ("🧾", "Bills",
-              "• **➕ Add** > Bill.\n"
-              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}. The post it makes has an **Undo**.\n"
-              "• `/bill list` shows what's coming. `/bill chart` graphs spending."),
+              "• {bills} lists them all. Tap **✅ Paid**, say how much and who paid.\n"
+              "• The post in {home} says what the other one owes. {bills} keeps one total for all bills together.\n"
+              "• Settled up? Tap **💸 Paid back** there.\n"
+              "• It's half each unless you say otherwise: **✏️ Change or remove**, or when you add it. **me 60** means you pay 60%, and **me** means it's all yours.\n"
+              "• On the day it's due you can tap **✅ Paid** in {dashboard} too, or on the reminder in {home}. The post it makes has an **Undo**.\n"
+              "• `/bill chart` graphs spending."),
     "projects": ("📸", "Projects & photos",
                  "• **➕ Add** > Project task, then **☰ More** > Projects to tick tasks off.\n"
                  "• Tap **📷 Add a photo** in {photos}.\n"

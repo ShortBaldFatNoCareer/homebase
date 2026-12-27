@@ -17,14 +17,15 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | 📖 start-here | "I want to…" and where to tap for it, and the house rules. One message. |
 | ✅ today | Do things: a button for each chore, dinner, workouts, bills, and Wilson. The bot keeps it to one message. |
 | 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
+| 🧾 bills | Who owes whom in one total, a *Paid* button for each bill, *Paid back* to settle up, and buttons to add, change and remove. One message. |
 | 🎁 rewards | Spend points: what you each have, a *Get* button for each reward, and what's waiting to happen. One message. |
 | 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, what got done |
 | 🛒 groceries | One shared list, tap to add or check off. One message. |
 | 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |
 
-A room's name says what you do there, and each thing has one obvious room. Spending points and planning have their own, because buttons for them on the dashboard were easy to miss.
+A room's name says what you do there, and each thing has one obvious room. Spending points, planning and bills have their own, because buttons for them on the dashboard were easy to miss.
 Talk and Wilson's news share a room: with two people, a second one would mostly sit unread. No room is ever empty, so a new one always says what to tap.
-The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, rewards and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
+The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, bills, rewards and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
 Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 
 ## Today, top to bottom

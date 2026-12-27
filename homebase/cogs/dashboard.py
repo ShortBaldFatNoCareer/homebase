@@ -11,7 +11,7 @@ from discord.ui import ActionRow, Container, MediaGallery, Section, Separator, T
 from .. import charts, ui
 from ..core import away, backup, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
 from . import household
-from .bills import PaidButton
+from .bills import PaidButton, owed_line
 from .chores import DoneButton, PickButton
 from .fitness import LogWorkoutButton
 from .meals import CookedButton
@@ -129,6 +129,8 @@ def _today(bot, today: date) -> list[discord.ui.Item]:
              (projects.summary(conn, today), 300), (fitness.summary(conn, today), 300))
     owed, dates, *rest = (ui.lines([esc(r) for r in found], budget, "") for found, budget in kinds)
     rows = [r for r in (owed, dates, _calendar_room(bot, today, bool(dates)), *rest) if r]
+    if line := owed_line(conn):
+        rows.append(f"⚖️ {line}. More in {bot.where('bills')}")
     count = groceries.open_count(conn)
     if count:
         rows.append(f"🛒 {count} thing{'' if count == 1 else 's'} to get in {bot.where('groceries')}")

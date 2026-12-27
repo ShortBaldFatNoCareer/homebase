@@ -102,7 +102,19 @@ CREATE TABLE thanks (message_id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, lo
 # the grocery list became a living message like the others, so the old one is found, replaced and pinned
 GROCERIES_ROOM = "UPDATE settings SET key='groceries:message' WHERE key='groceries_message'"
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM]  # append new scripts; never edit a released one
+# split_pct is split_user's part of a bill, and no split_user means half each. What a payment left the other person owing
+# is kept on the payment, so changing the split later leaves it alone and undoing the payment takes it back
+SPLIT_SCHEMA = """
+ALTER TABLE bills ADD COLUMN split_user INTEGER;
+ALTER TABLE bills ADD COLUMN split_pct INTEGER NOT NULL DEFAULT 50 CHECK(split_pct BETWEEN 0 AND 100);
+ALTER TABLE bill_instances ADD COLUMN owed_by INTEGER;
+ALTER TABLE bill_instances ADD COLUMN owed_cents INTEGER NOT NULL DEFAULT 0 CHECK(owed_cents>=0);
+CREATE TABLE paybacks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, from_user INTEGER NOT NULL, cents INTEGER NOT NULL CHECK(cents>0),
+  created_at TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
+"""
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:
