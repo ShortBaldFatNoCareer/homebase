@@ -66,6 +66,10 @@ def week(conn, day: date) -> dict:
     target = team_target(conn, start)
     return {"start": start, "end": end, "total": total, "toward": toward, "target": target,
             "met": target is not None and toward >= target and toward > 0, "people": people,
+            "days": points.week_days(conn, [p["user_id"] for p in people], day),
+            "usual": sum(p["usual"] or 0 for p in people) or None,
+            "walks": conn.execute("SELECT COUNT(DISTINCT at) FROM wilson_care WHERE kind='walk' AND undone=0 AND local_date BETWEEN ? AND ?",
+                                  (start.isoformat(), end.isoformat())).fetchone()[0],
             **{key: sum(p[key] for p in people) for key in ("chores", "workouts", "meals")}}
 
 
@@ -112,18 +116,23 @@ def _plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
+def card(data: dict) -> tuple:
+    """The week as cards.week draws it."""
+    start, end = data["start"], data["end"]
+    counts = [("broom", "chore", data["chores"]), ("workout", "workout", data["workouts"]), ("dinner", "dinner", data["meals"]), ("leash", "walk", data["walks"])]
+    return (f"{start:%b} {start.day} to {end:%b} {end.day}", data["toward"], data["target"], data["days"], [c for c in counts if c[2]], data["usual"])
+
+
 def lines(data: dict, final: bool) -> list[str]:
-    """Markdown lines. `final` is the Sunday post; otherwise the week is still running."""
-    out = [f"🏡 **Together: {data['total']} points**{'' if final else ' so far'}",
-           f"🧹 {_plural(data['chores'], 'chore')} · 💪 {_plural(data['workouts'], 'workout')} · "
-           f"🍳 {_plural(data['meals'], 'meal')} cooked", ""]
+    """What the card doesn't say. `final` is the Sunday post; otherwise the week is still running."""
+    out = []
     for p in data["people"]:
+        did = [_plural(p[key], word) for key, word in (("chores", "chore"), ("workouts", "workout"), ("meals", "meal")) if p[key]]
         usual = "" if p["usual"] is None else f" (your usual week: {p['usual']})"
-        out.append(f"**{p['name']}**: {p['points']} points{usual}")
-        out.append(f"-# {_plural(p['chores'], 'chore')} · {_plural(p['workouts'], 'workout')} · {_plural(p['meals'], 'meal')}")
+        if p["points"]:  # someone who had a quiet week isn't mentioned
+            out.append(f"**{p['name']}**: " + " · ".join([_plural(p["points"], "point") + usual, *did]))
     target = data["target"]
     if target is not None:
-        out.append("")
         if data["met"]:
             paid = "each" if final else "each on Sunday evening"
             out.append(f"🎉 Team goal of {target} reached: +{TEAM_BONUS} points {paid}!")

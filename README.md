@@ -55,7 +55,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Google Calendar | [connect one](#connect-google-calendar) and plans go both ways |
 | Projects | **☰ More** > Projects, or `/project new`, `/project task`, `/project view` |
 | Photos | **📷 Add a photo** in #📸・photos, or `/photo add`, `/photo browse` |
-| Spend points | **🎁 Get** in #🎁・rewards, or `/store browse` |
+| Spend points | **Get** in #🎁・rewards, or `/store browse` |
 | Wilson | `/wilson fed`, `walked`, `groomed`, `see`, `treat`, `pet`, `shop`, `scrapbook` |
 | You | **☰ More** has notes, your points, this week, all chores and how to change them, away and the shared goal, or `/note`, `/me`, `/recap`, `/away` |
 

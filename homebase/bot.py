@@ -9,6 +9,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands, tasks
 
+from . import icons
 from .config import Config
 from .core import clock, db
 from .core.errors import UserError
@@ -33,7 +34,7 @@ class Job:
 async def say(interaction: discord.Interaction, text: str | None = None, *, ephemeral: bool = True, **kwargs) -> None:
     """Reply whether or not the interaction was already answered or deferred."""
     if text is not None:
-        kwargs["content"] = text[:2000]
+        kwargs["content"] = icons.dress(text[:2000])
     if interaction.response.is_done():
         await interaction.followup.send(ephemeral=ephemeral, **kwargs)
     else:
@@ -129,8 +130,9 @@ class HomebaseBot(commands.Bot):
         ids = [] if (clock.is_quiet(self.now()) and not quiet_ok) else [i for i in ping if i]
         text = " ".join([*(f"<@{i}>" for i in ids), text or ""]).strip()
         kwargs.setdefault("silent", not ids)  # only a message meant for someone should buzz their phone
+        text = text[:2000] if ids else icons.dress(text[:2000])  # a phone's notification spells our own emoji out as :broom:
         try:
-            return await target.send(text[:2000] or None, allowed_mentions=discord.AllowedMentions(users=[discord.Object(i) for i in ids]), **kwargs)
+            return await target.send(text or None, allowed_mentions=discord.AllowedMentions(users=[discord.Object(i) for i in ids]), **kwargs)
         except discord.HTTPException:
             log.exception("could not post to #%s", channel)
             return None
@@ -149,11 +151,11 @@ class HomebaseBot(commands.Bot):
 
         self._refresh_task = asyncio.create_task(later())
 
-    async def render(self, chart: Callable, *args, filename: str = "chart.png") -> discord.File:
-        """Run a homebase.charts function off the event loop and wrap the PNG. Defer the interaction first."""
+    async def render(self, chart: Callable, *args, filename: str = "chart.png", alt: str | None = None) -> discord.File:
+        """Run a function from homebase.charts or cards off the event loop and wrap the PNG. Defer the interaction first."""
         async with self.chart_lock:
             buffer = await asyncio.to_thread(chart, *args)
-        return discord.File(buffer, filename=filename)
+        return discord.File(buffer, filename=filename, description=alt and alt[:1024])
 
     # ---- jobs
     def add_job(self, name: str, at: time, run, *, grace: timedelta, weekday: int | None = None) -> None:
@@ -212,6 +214,7 @@ class HomebaseBot(commands.Bot):
             raise SystemExit(f"I can't reach the server with id {guild.id}. Check GUILD_ID, "
                              "and invite the bot with the link in README step 2.") from None
         self.ticker.start()
+        self._icons = asyncio.create_task(icons.load(self))
 
     async def on_ready(self) -> None:
         log.info("signed in as %s", self.user)

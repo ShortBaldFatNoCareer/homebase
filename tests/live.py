@@ -18,7 +18,7 @@ import discord
 from discord.http import Route
 from discord.webhook.async_ import AsyncWebhookAdapter
 
-from homebase import ui
+from homebase import icons, ui
 from homebase.bot import CHANNELS, HomebaseBot
 from homebase.cogs import household
 from homebase.cogs.google import IN_STEP
@@ -193,6 +193,16 @@ async def setup_and_join(bot, live):
 
 
 @step
+async def his_emoji_and_bars_show(bot, live):
+    await icons.load(bot)
+    for start in range(0, len(icons.STANDS_FOR), 20):
+        text = icons.dress(" ".join([*list(icons.STANDS_FOR)[start:start + 20], ui.bar(3, 10)]))
+        assert "▰" not in text, "his emoji were not uploaded"
+        sent = await bot.get_channel(live.lobby).send(text)
+        assert sent.content == text, "Discord changed an emoji it doesn't know"
+
+
+@step
 async def strangers_are_refused(bot, live):
     assert "private household bot" in (await live.command(STRANGER, "me")).text
 
@@ -325,7 +335,7 @@ async def chores(bot, live):
 async def rewards(bot, live):
     points.earn(bot.conn, ANN, 900, "chore", "seed", "", bot.now())
     await live.command(ANN, "store add", name="Dessert test", cost=10)
-    for button in ("Fulfilled", "Decline"):
+    for button in ("It happened", "Decline"):
         shop = (await live.command(ANN, "store browse")).messages[-1]
         await live.click(ANN, shop, 3, values=[live.button(shop, 3)["options"][0]["value"]])
         await live.click(ANN, shop, "Buy")
@@ -356,7 +366,7 @@ async def rewards_room(bot, live):
     await live.submit(ANN, await live.click(ANN, board, "Add a reward"), "Nap test", "1", "")
     await bot.get_cog("Rewards").refresh()
     await live.click(ANN, (await live.click(ANN, board, "Get")).messages[-1], "Buy")
-    await live.click(BEN, live.in_channel("home")[-1], "Fulfilled")
+    await live.click(BEN, live.in_channel("home")[-1], "It happened")
     await live.click(ANN, (await live.click(ANN, board, "Get")).messages[-1], "Buy")
     await bot.get_cog("Rewards").refresh()
     await live.click(BEN, (await live.click(BEN, board, "Waiting")).messages[-1], "✅")
@@ -365,6 +375,11 @@ async def rewards_room(bot, live):
     await live.submit(ANN, await live.click(ANN, asked, "Change"), "Nap test", "2", "")
     await live.click(ANN, asked, "Remove")
     await live.click(ANN, asked, "Yes")
+    await live.submit(ANN, await live.click(ANN, board, "Shared goal"), "Trip test", "500")
+    await bot.get_cog("Rewards").refresh()
+    shows = [i["items"][0]["media"] for i in nested(board["components"]) if i["type"] == 12]
+    assert len(shows) == 2 and all(media.get("width") for media in shows), "the goal picture isn't in the rewards room"
+    await live.command(ANN, "store goal_cancel")
 
 
 @step
@@ -419,6 +434,8 @@ async def bills(bot, live):
     await live.click(BEN, paid.messages[-1], "Undo")
     await live.submit(ANN, await live.click(ANN, net, "Paid"), "61", "me")
     await live.command(ANN, "bill paid", bill=await pick(live, "bill paid", "bill", "Rent test"))
+    await bot.get_cog("BillsRoom").refresh()
+    await live.click(ANN, live.in_channel("bills")[-1], "What we spent")
     await live.command(ANN, "bill list")
     await bot.get_cog("BillsRoom").refresh()
     board = live.in_channel("bills")[0]

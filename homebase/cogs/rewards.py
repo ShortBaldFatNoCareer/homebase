@@ -1,19 +1,20 @@
 """The rewards room: one living message with everyone's points and a button to get each reward."""
 import discord
-from discord.ui import ActionRow, Container, Section, Separator, TextDisplay
+from discord.ui import ActionRow, Container, MediaGallery, Section, Separator, TextDisplay
 from discord.utils import escape_markdown as esc
 
-from .. import ui
+from .. import cards, ui
 from ..core import db, points, store
 from .quick import Editable, Field, Form, QuickModal, pick_to_change, typed_over, whole_number
-from .store import OpenStoreButton, changed, offer, show_waiting
+from .store import OpenStoreButton, changed, goal_card, offer, open_goal, show_waiting
 
 MOST = 8  # three components each, so that the message stays inside Discord's 40
 
 
 class GetButton(ui.GatedButton, template=r"hb:rewards:get:(?P<id>\d+)"):
-    def __init__(self, reward_id: int):
-        super().__init__(discord.ui.Button(label="Get", emoji="🎁", style=discord.ButtonStyle.success, custom_id=f"hb:rewards:get:{reward_id}"))
+    def __init__(self, reward_id: int, cost: int | str = "", ready: bool = True):
+        super().__init__(discord.ui.Button(label=f"Get for {cost}", emoji="🎁", custom_id=f"hb:rewards:get:{reward_id}",
+                                           style=discord.ButtonStyle.success if ready else discord.ButtonStyle.secondary))
         self.reward_id = reward_id
 
     @classmethod
@@ -89,6 +90,18 @@ class WaitingButton(ui.GatedButton, template=r"hb:rewards:waiting"):
         await show_waiting(interaction)
 
 
+class GoalButton(ui.GatedButton, template=r"hb:rewards:goal"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Shared goal", emoji="🎯", custom_id="hb:rewards:goal"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await open_goal(interaction)
+
+
 class Rewards(ui.Board):
     room = "rewards"
 
@@ -96,14 +109,14 @@ class Rewards(ui.Board):
         conn = self.bot.conn
         have = {m["name"]: points.balance(conn, m["user_id"]) for m in db.members(conn)}
         items, goal, waiting = store.rewards(conn), store.active_goal(conn), store.pending(conn)
-        head = ["## 🎁 Rewards", "Tap **🎁 Get** to spend your points. It asks before it takes any.",
-                *([" · ".join(f"**{esc(name)}** has {n} pts" for name, n in have.items())] if have else [])]
+        head = [*([f"💰 {' · '.join(f'**{esc(name)}** has {n} pts' for name, n in have.items())}"] if have else []),
+                "-# Tap **Get** next to what you'd like. It asks before it takes any points."]
         rows = []
         for item in items[:MOST]:
-            text = [f"**{ui.clip(esc(item['name']), 90)}** · {item['cost']} pts", *([f"-# {ui.clip(esc(item['note']), 90)}"] if item["note"] else [])]
+            text = [f"**{ui.clip(esc(item['name']), 90)}**", *([f"-# {ui.clip(esc(item['note']), 90)}"] if item["note"] else [])]
             if ready := [name for name, n in have.items() if n >= item["cost"]]:
                 text.append(f"-# ✨ {esc(' and '.join(ready))} can get this now")
-            rows.append(Section(TextDisplay("\n".join(text)), accessory=GetButton(item["id"])))
+            rows.append(Section(TextDisplay("\n".join(text)), accessory=GetButton(item["id"], item["cost"], bool(ready))))
         foot = []
         if not items:
             foot.append("Nothing here yet. Tap **➕ Add a reward** for something you'd both enjoy.")
@@ -113,15 +126,20 @@ class Rewards(ui.Board):
             foot.append(ui.lines([f"⏳ {esc(r['name'])} for {esc(db.member_name(conn, r['buyer']))} is waiting to happen" for r in waiting], 600, most=4))
             foot.append("-# Did it happen? Tap **⏳ Waiting**.")
         if goal:
-            foot.append(f"🎯 Saving together for {esc(goal['name'])}: {goal['total']} of {goal['target']}")
+            foot.append(f"🎯 Saving together for **{esc(goal['name'])}**: {goal['total']} of {goal['target']} pts")
         return ui.persistent_layout(Container(
             ui.board_picture("rewards"), TextDisplay("\n".join(head)), Separator(), *rows,
             *([Separator()] if rows and foot else []), *([TextDisplay("\n".join(foot))] if foot else []),
+            *([MediaGallery(discord.MediaGalleryItem("attachment://goal.png", description=cards.goal_alt(*goal_card(goal))))] if goal else []),
             ActionRow(*([WaitingButton()] if waiting else []), AddRewardButton(), *([ChangeRewardButton()] if items else []),
-                      *([OpenStoreButton()] if len(items) > MOST else [])),
+                      *([OpenStoreButton()] if len(items) > MOST else []), GoalButton()),
             accent_color=ui.COLOR))
+
+    async def drawings(self) -> dict[str, bytes]:
+        goal = store.active_goal(self.bot.conn)
+        return {"goal.png": (await self.bot.render(cards.goal, *goal_card(goal))).fp.read()} if goal else {}
 
 
 async def setup(bot):
     await bot.add_cog(Rewards(bot))
-    bot.add_dynamic_items(GetButton, AddRewardButton, ChangeRewardButton, WaitingButton)
+    bot.add_dynamic_items(GetButton, AddRewardButton, ChangeRewardButton, WaitingButton, GoalButton)

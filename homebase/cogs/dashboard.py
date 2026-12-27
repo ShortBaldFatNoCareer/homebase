@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ui import ActionRow, Container, MediaGallery, Section, Separator, TextDisplay
 
-from .. import charts, ui
+from .. import cards, ui
 from ..core import away, backup, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
 from . import household
 from .bills import PaidButton, owed_line
@@ -24,11 +24,6 @@ log = logging.getLogger("homebase")
 esc = discord.utils.escape_markdown
 
 MAX_DONE_BUTTONS = 12  # with Pick for me at the end, these still fit in three rows
-
-
-def bar(done: int, total: int, width: int = 10) -> str:
-    filled = min(width, width * done // total) if total > 0 else 0
-    return "▰" * filled + "▱" * (width - filled)
 
 
 def _reconcile(conn, today: date) -> None:
@@ -50,22 +45,6 @@ def _agenda(conn, today: date) -> list[tuple[str, list[str], int]]:
                  ("💸 Bills", bills.summary(conn, today), 700),
                  ("📅 Calendar", events.summary(conn, today), 700)]
     return [s for s in sections if s[1]]
-
-
-def together(people: list[dict[date, int]]) -> dict[date, int]:
-    return {day: sum(person[day] for person in people) for day in (people[0] if people else ())}
-
-
-def _points_lines(conn, today: date) -> list[str]:
-    out = []
-    for member in db.members(conn):
-        uid = member["user_id"]
-        line = f"-# **{esc(member['name'])}**: level {points.level(points.xp(conn, uid))} · {points.balance(conn, uid)} pts"
-        streak = points.streak(conn, uid, today)
-        if streak:
-            line += f" · 🔥 {streak} day{'' if streak == 1 else 's'}"
-        out.append(line)
-    return out
 
 
 def _head(conn, today: date, due: list[dict]) -> str:
@@ -142,16 +121,17 @@ def _together(bot, today: date) -> list[discord.ui.Item]:
     conn = bot.conn
     out, week, goal, waiting = [], recap.week(conn, today), store.active_goal(conn), store.pending(conn)
     if week["target"] is not None:
-        out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']} pts{' 🎉' if week['met'] else ''}")
+        out.append(f"🤝 This week: {week['toward']} of {week['target']} pts{' 🎉' if week['met'] else ''}\n{ui.bar(week['toward'], week['target'])}")
     if dream := dreams.line(conn, today):
         out.append(dream)
     if goal:
-        out.append(f"🎯 {ui.clip(esc(goal['name']), 160)} {bar(goal['total'], goal['target'])} {goal['total']} of {goal['target']}")
+        out.append(f"🎯 {ui.clip(esc(goal['name']), 160)}: {goal['total']} of {goal['target']} pts\n{ui.bar(goal['total'], goal['target'])}")
     if waiting:
         more = f" and {len(waiting) - 3} more" if len(waiting) > 3 else ""
         out.append(f"🎁 Waiting to happen: {ui.clip(esc(', '.join(r['name'] for r in waiting[:3])), 300)}{more}")
-    if lines := _points_lines(conn, today):
-        out += [*lines, f"-# Spend points in {bot.where('rewards')}"]
+    if people := db.members(conn):
+        have = " · ".join(f"{esc(m['name'])} {points.balance(conn, m['user_id'])} pts" for m in people)
+        out.append(f"💰 To spend in {bot.where('rewards')}: {have}")
     return [Separator(), TextDisplay("\n".join(["**Together**", *out]))] if out else []
 
 
@@ -213,7 +193,7 @@ class Dashboard(commands.Cog):
                 return
             today = bot.today()
             _reconcile(bot.conn, today)
-            await ui.keep_message(bot, "dashboard", dashboard_view(bot, today), lambda: wilson_file(bot, banner=True))
+            await ui.keep_message(bot, "dashboard", dashboard_view(bot, today), lambda: [wilson_file(bot, banner=True)])
 
     async def back_up(self, day: date) -> None:
         await asyncio.to_thread(backup.backup, self.bot.cfg.db_path, day)
@@ -272,16 +252,13 @@ class Dashboard(commands.Cog):
         heading = "📊 Week in review" if final else "📊 This week so far"
         embed = ui.embed(f"{heading}: {start:%b} {start.day} to {end:%b} {end.day}",
                          ui.lines([*recap.lines(data, final), "", f"🐶 {wilson.line('recap', start.toordinal() // 7)}"], 4096))
-        # one combined line of bars: side by side would read as a ranking
-        series = {"Together": together([p["daily"] for p in data["people"]])}
-        minutes = {"Together": together([fitness.weekly_minutes(bot.conn, p["user_id"], day) for p in data["people"]])}
-        embed.set_thumbnail(url="attachment://recap.png")
-        files = [ui.art("recap")]
+        card = recap.card(data)
         try:
-            files.append(await bot.render(charts.points_by_day, series, filename="points.png"))
-            files.append(await bot.render(charts.workout_minutes, minutes, filename="workouts.png"))
+            files = [await bot.render(cards.week, *card, filename="week.png", alt=cards.week_alt(*card))]
+            embed.set_image(url="attachment://week.png")
         except Exception:
-            log.exception("recap chart failed")  # the words still go out
+            log.exception("recap card failed")  # the words still go out
+            files, embed.description = [], ui.clip(f"{cards.week_alt(*card)}\n\n{embed.description}", 4096)
         return embed, files
 
     async def weekly_recap(self, day: date) -> None:

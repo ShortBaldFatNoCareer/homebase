@@ -17,8 +17,8 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | 📖 start-here | "I want to…" and where to tap for it, and the house rules. One message. |
 | ✅ today | Do things: a button for each chore, dinner, workouts, bills, and Wilson. The bot keeps it to one message. |
 | 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
-| 🧾 bills | Who owes whom in one total, a *Paid* button for each bill, *Paid back* to settle up, and buttons to add, change and remove. One message. |
-| 🎁 rewards | Spend points: what you each have, a *Get* button for each reward, and what's waiting to happen. One message. |
+| 🧾 bills | Who owes whom in one total, a *Paid* button for each bill, *Paid back* to settle up, and buttons to add, change and remove, and to see what was spent. One message. |
+| 🎁 rewards | Spend points: what you each have, a *Get* button with the price for each reward (green once someone can afford it), what's waiting to happen, and the shared goal as a picture. One message. |
 | 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, and one running post of what got done |
 | 🛒 groceries | One shared list, tap to add or check off. One message. |
 | 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |

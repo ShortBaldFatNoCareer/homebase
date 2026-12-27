@@ -9,7 +9,7 @@ from .errors import UserError
 
 # kind: (emoji, shown word, points, paid times, per week instead of per day, what /undo calls it)
 KINDS = {
-    "fed": ("🍽️", "Fed", 2, 2, False, "Wilson's meal"),
+    "fed": ("🥣", "Fed", 2, 2, False, "Wilson's meal"),
     "walk": ("🦮", "Walked", 5, 3, False, "Wilson's walk"),
     "groom": ("🛁", "Groomed", 10, 1, True, "Wilson's grooming"),
 }

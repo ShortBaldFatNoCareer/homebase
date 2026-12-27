@@ -7,12 +7,13 @@ import logging
 
 import discord
 
-from . import ui
+from . import icons, ui
 from .core import db, points, wilson
 
 log = logging.getLogger("homebase")
 
 FULL = 1600  # Discord allows 2000, and a full one can still get thanks and longer lines
+FULL_DRESSED = 1900  # his own emoji are long names to Discord
 
 
 def _load(conn) -> dict:
@@ -20,8 +21,17 @@ def _load(conn) -> dict:
     return json.loads(stored) if stored else {"message": 0, "day": "", "rows": [], "cheer": ""}
 
 
-def _body(state: dict) -> str:
+def _plain(state: dict) -> str:
     return "\n".join([*(row["text"] for row in state["rows"]), *([f"-# 🐶 {state['cheer']}"] if state["cheer"] else [])])
+
+
+def _body(state: dict) -> str:
+    return icons.dress(_plain(state))
+
+
+def _fits(state: dict) -> bool:
+    text = _plain(state)
+    return len(text) <= FULL and len(icons.dress(text, 9999)) <= FULL_DRESSED
 
 
 def _view(bot, state: dict) -> discord.ui.View:
@@ -60,7 +70,7 @@ async def add(bot, text: str, *, key: str = "", who: list[int] = (), cheer: str 
         row = {"key": key, "text": ui.clip(text, FULL - 200), "who": list(who)}
         joined = {**state, "rows": [*state["rows"], row], "cheer": said or state["cheer"]}
         try:
-            if (state["day"] == today and len(_body(joined)) <= FULL and await _is_last(bot, state["message"])
+            if (state["day"] == today and _fits(joined) and await _is_last(bot, state["message"])
                     and await _edit(bot, joined)):
                 return True
             fresh = {"day": today, "rows": [row], "cheer": said}
@@ -113,12 +123,12 @@ async def change(bot, key: str, text: str, who: list[int]) -> None:
 
 async def undone(interaction: discord.Interaction, key: str, text: str) -> None:
     """Answer an Undo, and bring #home in line."""
-    bot = interaction.client
+    bot, answer = interaction.client, icons.dress(text)
     if interaction.type is discord.InteractionType.component:
-        await interaction.response.edit_message(content=text, view=None, attachments=[])
+        await interaction.response.edit_message(content=answer, view=None, attachments=[])
         private = interaction.message.flags.ephemeral
     else:
-        await interaction.response.send_message(text, ephemeral=True)
+        await interaction.response.send_message(answer, ephemeral=True)
         private = True
     if private:  # a post from before the running one has just said so itself
         await take_back(bot, key, text)
@@ -134,5 +144,5 @@ async def thank(interaction: discord.Interaction, text: str) -> None:
         if state["message"] == post.id:
             state["rows"] = [*(row for row in state["rows"] if row["key"] != key), {"key": key, "text": text, "who": []}]
             await _edit(bot, state)
-        elif text not in post.content.splitlines():
+        elif (text := icons.dress(text)) not in post.content.splitlines():
             await interaction.edit_original_response(content=ui.clip(f"{post.content}\n{text}", 2000))

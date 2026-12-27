@@ -16,7 +16,7 @@ GUIDE = (
     "✅ finish a chore: tap it in {dashboard}\n"
     "🍽️ plan dinner or log a workout: {dashboard}\n"
     "🧾 pay a bill, or see who owes whom: {bills}\n"
-    "🐾 say Wilson was fed or walked: tap **🐶 Wilson** in {dashboard}\n"
+    "🐾 say Wilson was fed or walked: tap **🐶 Feed or walk Wilson** in {dashboard}\n"
     "↩️ take back a chore, dinner or workout tapped by mistake: **↩️ Undo** in {dashboard}\n"
     "📅 see or add plans: {calendar}\n"
     "🎁 spend my points: {rewards}\n"
@@ -26,13 +26,14 @@ GUIDE = (
 
     "**Can't find it?** Two buttons in {dashboard} have the rest.\n"
     "**➕ Add** puts in something new: a chore, a bill, a project.\n"
-    "**☰ More** has all your chores and how to change them, projects, a note for Wilson to carry, a shared goal to "
-    "save points for, and time away.",
+    "**☰ More** has all your chores and how to change them, projects, a note for Wilson to carry, "
+    "and time away.",
 
     "**How to spend your points**\n"
-    "1. In {rewards}, tap **🎁 Get** next to what you want. It asks before it takes any points.\n"
+    "1. In {rewards}, tap **Get** next to what you want. It asks before it takes any points.\n"
     "2. Wilson tells your partner in {home}.\n"
-    "3. Once it has happened, your partner taps **✅ Fulfilled** on that post.",
+    "3. Once it has happened, your partner taps **✅ It happened** on that post.\n"
+    "Saving for something big together? Tap **🎯 Shared goal** in the same room.",
 
     "**House rules**\n"
     "1. **We're on the same team.** Points are for fun, not for keeping score.\n"

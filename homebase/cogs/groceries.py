@@ -35,7 +35,7 @@ def list_view(conn) -> discord.ui.LayoutView:
     if pages > 1:
         text += f"\nPage {page + 1} of {pages}"
     return ui.persistent_layout(Container(
-        ui.board_picture("groceries"), TextDisplay(f"## 🛒 Grocery list\n{text}"),
+        ui.board_picture("groceries"), TextDisplay(text),
         *(ActionRow(*shown[i:i + 5]) for i in range(0, len(shown), 5)), ActionRow(*tools), accent_color=ui.COLOR))
 
 

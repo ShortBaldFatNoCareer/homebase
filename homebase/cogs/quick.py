@@ -359,14 +359,14 @@ TOPICS = {
                  "• **🖼️ Show an old one** brings one back."),
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
-               "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
+               "• Tap **🐶 Feed or walk Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
                "• Dress him up with **🛍️ Outfits**, on the same panel.\n"
                "• Get enough done together in a day and he dreams of somewhere that night. See his **📖 Scrapbook**, on the same panel.\n"
                "• **☰ More** > Note has him carry a few words to your partner."),
     "store": ("🎁", "Rewards",
-              "• Tap **🎁 Get** in {rewards} to spend points on a reward.\n"
-              "• Your partner taps **Fulfilled** on the post in {home} when it happens. **⏳ Waiting** in {rewards} lists what's still to come.\n"
-              "• Save up together with **☰ More** > Shared goal.\n"
+              "• Tap **Get** next to a reward in {rewards} to spend points on it.\n"
+              "• Your partner taps **✅ It happened** on the post in {home} once it has. **⏳ Waiting** in {rewards} lists what's still to come.\n"
+              "• Save up together with **🎯 Shared goal**, right there too.\n"
               "• Make your own with **➕ Add a reward** in {rewards}. **✏️ Change or remove** is next to it."),
 }
 
