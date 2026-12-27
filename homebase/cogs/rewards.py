@@ -5,7 +5,7 @@ from discord.utils import escape_markdown as esc
 
 from .. import ui
 from ..core import db, points, store
-from .quick import Editable, Field, Form, QuickModal, pick_to_change, whole_number
+from .quick import Editable, Field, Form, QuickModal, pick_to_change, typed_over, whole_number
 from .store import OpenStoreButton, changed, offer, show_waiting
 
 MOST = 8  # three components each, so that the message stays inside Discord's 40
@@ -49,13 +49,16 @@ class AddRewardButton(ui.GatedButton, template=r"hb:rewards:add"):
 
 
 def change_form(bot, reward_id: int) -> QuickModal:
+    """The reward form, filled in. Only the boxes someone typed in change, so two people can't undo each other's edits."""
     row = store.reward(bot.conn, reward_id)
+    filled = (row["name"], str(row["cost"]), row["note"])
 
-    async def save(interaction: discord.Interaction, name: str, cost: str, note: str) -> None:
-        new = store.edit_reward(bot.conn, reward_id, name, whole_number(cost, 0), note)
+    async def save(interaction: discord.Interaction, *typed: str) -> None:
+        name, cost, note = typed_over(typed, filled)
+        new = store.edit_reward(bot.conn, reward_id, name, None if cost is None else whole_number(cost, 0), note)
         await changed(interaction, f"✏️ **{esc(new['name'])}** now costs {new['cost']} points.")
 
-    return QuickModal(Form("Change a reward", NEW_REWARD.fields, save), (row["name"], str(row["cost"]), row["note"]))
+    return QuickModal(Form("Change a reward", NEW_REWARD.fields, save), filled)
 
 
 REWARDS = Editable("reward", lambda bot: [(r["id"], r["name"], f"{r['cost']} points") for r in store.rewards(bot.conn)],
@@ -97,7 +100,7 @@ class Rewards(ui.Board):
                 *([" · ".join(f"**{esc(name)}** has {n} pts" for name, n in have.items())] if have else [])]
         rows = []
         for item in items[:MOST]:
-            text = [f"**{ui.clip(esc(item['name']), 120)}** · {item['cost']} pts", *([f"-# {ui.clip(esc(item['note']), 120)}"] if item["note"] else [])]
+            text = [f"**{ui.clip(esc(item['name']), 90)}** · {item['cost']} pts", *([f"-# {ui.clip(esc(item['note']), 90)}"] if item["note"] else [])]
             if ready := [name for name, n in have.items() if n >= item["cost"]]:
                 text.append(f"-# ✨ {esc(' and '.join(ready))} can get this now")
             rows.append(Section(TextDisplay("\n".join(text)), accessory=GetButton(item["id"])))

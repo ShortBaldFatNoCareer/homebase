@@ -23,14 +23,14 @@ LOOKS = {
     "dashboard": ("✅・today", "Do things here. Tap what you did: chores, dinner, workouts, bills and Wilson."),
     "calendar": ("📅・calendar", "What's coming up. Tap to add something."),
     "rewards": ("🎁・rewards", "Spend your points here."),
-    "home": ("💬・chat", "Talk here. Wilson also posts what got done."),
+    "home": ("💬・chat", "Talk here. Wilson also posts what got done. New here? Open start-here, at the top."),
     "groceries": ("🛒・groceries", "The shopping list. Tap to add something or tick it off."),
     "photos": ("📸・photos", "Our pictures. Tap to add one."),
 }
 OLD_LOOKS = {  # what a room was called and said before, so that only words we wrote are replaced
     "dashboard": ("🐾・wilsons-spot", "Today at a glance, with Wilson. Tap the buttons."),
     "home": ("🏡・living-room", "What's happening at home. Chat away."),
-    "groceries": ("🛒・groceries", "Tap things as they go in the cart."),
+    "groceries": ("🛒・groceries", "The shopping list. Tap things as they go in the cart."),
     "photos": ("📸・photo-wall", "Our pictures."),
 }
 NEEDS = ("view_channel", "send_messages", "manage_channels", "manage_roles")
@@ -112,7 +112,7 @@ async def add_new_rooms(bot: HomebaseBot) -> None:
                 elif (room := bot.home_channel(name)) and name in OLD_LOOKS:
                     pairs = zip(("name", "topic"), (room.name, room.topic), OLD_LOOKS[name], LOOKS[name])
                     if new := {field: look for field, now, old, look in pairs if now == old != look}:
-                        await room.edit(**new)
+                        await room.edit(**new, overwrites=await _overwrites(bot, guild, name))
         except discord.HTTPException:
             log.warning("could not bring the rooms up to date; run /setup", exc_info=True)
 

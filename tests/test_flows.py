@@ -602,6 +602,7 @@ def test_grocery_buttons_and_meals(run):
         assert fake.button(listing, "thing 25")
         await fake.click(BEN, listing, "Prev")
         await fake.click(BEN, listing, "Clear")
+        assert "Page 1 of 2" in shown(listing)
         opened = await fake.click(BEN, listing, "Add")
         await fake.submit(BEN, opened, "milk, 2 eggs")
         await fake.command(ANN, "grocery list")
@@ -999,9 +1000,9 @@ def test_more_menu_looks_things_up_privately(run):
         chores.add(bot.conn, "Windows", 5, "once", bot.today() + timedelta(days=9))
         everything = await tap("All chores")
         assert "**Windows** · Fri Jan 22 · 5 pts" in everything.text and labels(everything.messages[-1])[13:] == ["Chore 9", "Change a chore"]
-        assert "No photos yet" in (await tap("Memory")).text
+        assert "No photos yet" in (await tap("Old photo")).text
         await fake.command(BEN, "photo add", picture="a.png", caption="us")
-        assert "us" in (await tap("Memory")).text
+        assert "us" in (await tap("Old photo")).text
         assert "no recipes" in (await tap("Wilson picks dinner")).text
         assert "Nothing of yours" in (await fake.click(ANN, fake.in_channel("dashboard")[0], "Undo")).text
         assert "Getting started" in (await tap("Help")).text
@@ -1656,7 +1657,7 @@ def test_the_rewards_room_at_its_fullest(run):
     async def scenario(bot, fake):
         await household(fake)
         for n in range(25):
-            store.add_reward(bot.conn, f"{n:02} " + "_" * 77, 10, "*" * 200)
+            store.add_reward(bot.conn, f"{n:02}" + "_" * 78, 10, "_" * 200)
         points.earn(bot.conn, ANN, 500, "chore", "seed", "", bot.now())
         for item in store.rewards(bot.conn)[:9]:
             store.buy(bot.conn, item["id"], ANN, bot.now())
@@ -1684,9 +1685,12 @@ def test_rewards_and_chores_change_without_a_command(run):
         form = await fake.click(BEN, card, "Change")
         assert [row["components"][0].get("value") for row in form.callback["data"]["components"]] == ["Nap", "20", "An hour"]
         form = await fake.click(BEN, (await fake.submit(BEN, form, "Nap", "free", "")).messages[-1], "Try again")
-        assert (await fake.submit(BEN, form, "Long nap", "30", "")).ephemeral
+        store.edit_reward(conn, store.rewards(conn)[0]["id"], note="Two hours")  # meanwhile, by Ann
+        assert (await fake.submit(BEN, form, "Long nap", "30", "An hour")).ephemeral
         row, = store.rewards(conn)
-        assert (row["name"], row["cost"], row["note"]) == ("Long nap", 30, "") and "now costs 30" in fake.in_channel("home")[-1]["content"]
+        assert (row["name"], row["cost"], row["note"]) == ("Long nap", 30, "Two hours") and "now costs 30" in fake.in_channel("home")[-1]["content"]
+        same = await fake.click(BEN, card, "Change")
+        assert "Nothing was changed" in (await fake.submit(BEN, same, "Long nap", "30", "Two hours")).text
         await fake.click(BEN, card, "Remove")
         await fake.click(BEN, card, "Keep it")
         stale = copy.deepcopy(card)
@@ -1737,12 +1741,24 @@ def test_the_grocery_and_photo_rooms_explain_themselves(run):
     async def scenario(bot, fake):
         await household(fake)
         for _ in range(2):
-            await bot.get_cog("Groceries").start()
+            await bot.get_cog("Groceries").refresh()
             await bot.get_cog("Photos").refresh()
         listed, = fake.in_channel("groceries")
-        assert "Tap ➕ Add" in str(listed["embeds"]) and labels(listed) == ["Add"]
+        assert listed["pinned"] and "Tap **➕ Add**" in shown(listed) and labels(listed) == ["Add"]
         assert (await fake.command(BEN, "grocery add", channel=int(listed["channel_id"]), items="milk")).ephemeral
         assert fake.in_channel("groceries")[0] is listed and "milk" in labels(listed)
+
+        del fake.messages[int(listed["id"])]
+        await bot.get_cog("Groceries").refresh()
+        assert "milk" in labels(fake.in_channel("groceries")[0])  # it comes back
+
+        kept = fake.in_channel("groceries")[0]
+        kept["flags"], kept["components"] = 0, []  # the list from before it looked like the other rooms
+        db.set_setting(bot.conn, "groceries:format", "")
+        bot.get_cog("Groceries").shown = None
+        await bot.get_cog("Groceries").refresh()
+        fresh, = fake.in_channel("groceries")
+        assert fresh is not kept and fresh["pinned"] and "milk" in labels(fresh)
 
         intro, = fake.in_channel("photos")
         assert intro["pinned"] and "Add a photo" in shown(intro)
@@ -1913,6 +1929,9 @@ def test_an_older_house_gets_new_rooms_and_clearer_names_together(run):
         await bot.get_cog("Household").on_ready()
         looks = {c["name"]: c["topic"] for c in fake.channels.values()}
         assert looks["✅・today"] == household_cog.LOOKS["dashboard"][1] and "📸・photos" in looks
+        room = next(c for c in fake.channels.values() if c["name"].endswith("groceries"))
+        assert room["topic"] == household_cog.LOOKS["groceries"][1]
+        assert not any(int(o["allow"]) & 2048 for o in room["permission_overwrites"] if int(o["id"]) in (ANN, BEN))
         assert looks["our-place"] == household_cog.LOOKS["home"][1]  # a name someone chose stays
         found = sorted((c for c in fake.channels.values() if c["type"] == 0), key=lambda c: c["position"])
         assert [c["name"].partition("・")[2] or "chat" for c in found] == every

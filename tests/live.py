@@ -247,7 +247,7 @@ async def more_menu(bot, live):
     filled = await live.click(ANN, asked, "Change")
     boxes = [row["components"][0].get("value") for row in filled.callback["data"]["components"]]
     await live.submit(ANN, filled, *boxes[:2], "7", boxes[3])
-    for label in ("My points", "This week", "Memory", "Wilson picks dinner", "Help"):
+    for label in ("My points", "This week", "Old photo", "Wilson picks dinner", "Help"):
         reply = await live.click(ANN, menu, label)
         assert reply.ephemeral, f"{label} answered in public"
     await live.submit(ANN, await live.click(ANN, menu, "Shared goal"), "Trip test", "300")
@@ -359,6 +359,7 @@ async def rewards_room(bot, live):
 
 @step
 async def groceries(bot, live):
+    await bot.get_cog("Groceries").refresh()
     await live.command(ANN, "grocery add", items=", ".join(f"thing {i}" for i in range(30)))
     listing = live.in_channel("groceries")[-1]
     await live.click(BEN, listing, "thing 0")
@@ -446,8 +447,6 @@ async def new_rooms_on_an_older_server(bot, live):
 
 @step
 async def start_here(bot, live):
-    await bot.get_cog("Groceries").start()
-    assert live.in_channel("groceries"), "the grocery room is empty"
     for _ in range(2):
         await bot.get_cog("Guide").refresh()
     cid = db.get_setting(bot.conn, "channel:guide")
@@ -512,7 +511,7 @@ async def projects_and_photos(bot, live):
     await live.click(BEN, intro, "Show an old one")
     await live.command(ANN, "photo add", picture="a.png", caption="us", project=project)
     await live.command(ANN, "photo add", picture="a.png", wilson=True)
-    assert live.in_channel("photos")[0]["attachments"]
+    assert live.in_channel("photos")[-1]["attachments"]
     browse = await live.command(BEN, "photo browse")
     await live.click(BEN, browse.messages[-1], "Next")
     await live.command(BEN, "photo random")
@@ -565,6 +564,13 @@ async def every_scheduled_job(bot, live):
         await job.run(bot.today())
         if job.name in ("digest", "evening", "recap"):
             assert len(live.in_channel("home")) > posts, f"{job.name} posted nothing"
+
+
+@step
+async def every_room_has_its_message_pinned(bot, live):
+    for room in ("home", "guide", "dashboard", "calendar", "rewards", "groceries", "photos"):
+        pins = await live.request(Route("GET", "/channels/{channel_id}/pins", channel_id=bot.home_channel(room).id))
+        assert len(pins) == 1, f"not one pin in {room}"
 
 
 @step

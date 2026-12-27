@@ -11,7 +11,7 @@ from .household import open_away, show_me
 from .meals import surprise
 from .notes import NoteButton
 from .projects import project_view
-from .quick import FORMS, Editable, Form, QuickModal, chore_owner, pick_to_change, show_help, whole_number
+from .quick import FORMS, Editable, Form, QuickModal, chore_owner, pick_to_change, show_help, typed_over, whole_number
 from .store import open_goal
 
 
@@ -39,7 +39,7 @@ def chore_form(bot, chore_id: int) -> QuickModal:
     filled = (row["name"], recur.describe(row["rule"]), str(row["points"]), db.member_name(bot.conn, row["assignee"]) if who is None else who)
 
     async def save(interaction: discord.Interaction, *typed: str) -> None:
-        name, often, points, person = (new if new != old else None for new, old in zip(typed, filled))
+        name, often, points, person = typed_over(typed, filled)
         value = whole_number(points, 10) if points is not None else None
         owner = chore_owner(bot, person, interaction.user.id) if person is not None else None
         text = change_chore(bot, interaction.user.id, chore_id, name, value, "every week" if often == "" else often, owner)
@@ -93,7 +93,7 @@ async def ask_undo(interaction: discord.Interaction) -> None:
     """Name what would be taken back before doing it."""
     row = undo.last(interaction.client.conn, interaction.user.id, interaction.client.now())
     if row is None:
-        raise UserError("Nothing of yours from the last 48 hours to undo.")
+        raise UserError(f"Nothing of yours from the last 48 hours to undo. A bill has its own Undo, on its post in {interaction.client.where('home')}.")
     await say(interaction, f"Your latest: **{escape_markdown(row['note'])}**. Take it back?", view=ConfirmUndo(row["ref"]))
 
 
@@ -132,7 +132,7 @@ class MoreMenu(ui.GatedView):
     async def chores(self, interaction, button):
         await show_chores(interaction, private=True)
 
-    @discord.ui.button(label="Memory", emoji="🖼️")
+    @discord.ui.button(label="Old photo", emoji="🖼️")
     async def memory(self, interaction, button):
         await interaction.client.get_cog("Photos").show_random(interaction, private=True)
 

@@ -24,6 +24,7 @@ A small, warm server where the first thing you see is Wilson, and everything you
 
 A room's name says what you do there, and each thing has one obvious room. Spending points and planning have their own, because buttons for them on the dashboard were easy to miss.
 Talk and Wilson's news share a room: with two people, a second one would mostly sit unread. No room is ever empty, so a new one always says what to tap.
+The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, rewards and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
 Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 
 ## Today, top to bottom
@@ -34,7 +35,7 @@ Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 4. **Together**: the week's total, tonight's dream, the shared goal, rewards waiting to happen, then a small line for each of you and the way to the rewards.
 5. 🐶 Wilson, ➕ Add, 💪 Workout, ↩️ Undo and ☰ More, always in the same place.
 
-☰ More is private: a note, my points, this week, all chores (and changing them), a memory, Wilson picks dinner, the shared goal, away, projects and help.
+☰ More is private: a note, my points, this week, all chores (and changing them), an old photo, Wilson picks dinner, the shared goal, away, projects and help.
 Looking something up is answered only to you. Anything that changes something for both of you is posted in the chat.
 
 ## The calendar, top to bottom

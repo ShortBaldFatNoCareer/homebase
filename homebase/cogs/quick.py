@@ -200,6 +200,13 @@ class ProjectPick(ui.GatedView):
         await interaction.response.send_modal(QuickModal(form))
 
 
+def typed_over(typed: tuple[str, ...], filled: tuple[str, ...]) -> list[str | None]:
+    """What someone changed in a filled-in form, with None for a box they left alone."""
+    if typed == filled:
+        raise UserError("Nothing was changed.")
+    return [new if new != old else None for new, old in zip(typed, filled)]
+
+
 @dataclass
 class Editable:
     """Something people can change or remove from a button: pick one, then a filled-in form or a question."""
@@ -325,7 +332,7 @@ TOPICS = {
               "• {guide} shows you around.\n"
               "• {dashboard} is today. Tap a thing when it's done.\n"
               "• Tap **➕ Add** there to put anything in.\n"
-              "• Tapped by mistake? **↩️ Undo** there takes back your latest.\n"
+              "• Tapped by mistake? **↩️ Undo** there takes back your latest chore, dinner, workout, task or care for Wilson.\n"
               "• **☰ More** has your points, the week so far and the rest."),
     "chores": ("🧹", "Chores & points",
                "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
@@ -353,12 +360,12 @@ TOPICS = {
                  "• Looking forward to a trip? `/event add` can count down the days."),
     "bills": ("🧾", "Bills",
               "• **➕ Add** > Bill.\n"
-              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}.\n"
+              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}. The post it makes has an **Undo**.\n"
               "• `/bill list` shows what's coming. `/bill chart` graphs spending."),
     "projects": ("📸", "Projects & photos",
                  "• **➕ Add** > Project task, then **☰ More** > Projects to tick tasks off.\n"
                  "• Tap **📷 Add a photo** in {photos}.\n"
-                 "• **☰ More** > Memory brings one back."),
+                 "• **🖼️ Show an old one** brings one back."),
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
                "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
