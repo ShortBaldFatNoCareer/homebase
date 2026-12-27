@@ -16,3 +16,9 @@ jobs:
           cache: pip
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t homebase .
+      - run: docker run --rm homebase python -c "import homebase.bot, homebase.cogs.dashboard, homebase.charts; from homebase.core import wilson; assert wilson.picture('happy', 'winter').is_file()"

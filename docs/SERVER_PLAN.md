@@ -1,0 +1,66 @@
+# The plan for Wilson's House
+
+A small, warm server where the first thing you see is Wilson, and everything you need is one tap away from him.
+
+## What it should feel like
+
+1. **Wilson is the home screen.** He sits at the top of the server with today's list. If you only ever open one channel, it's his.
+2. **Tap first, type never.** Every daily thing has a button. Commands exist, but nobody has to learn them.
+3. **Quiet by default.** One hello in the morning, one goodnight in the evening. Pings only for things that need a person, and none between 9 PM and 8 AM.
+4. **Kind, always.** No rankings, no streak-shaming, no sad dog. Undone things simply wait.
+5. **Together.** Goals, Wilson's wardrobe and the weekly bonus belong to both of you.
+
+## The rooms
+
+| Room | What it's for |
+|---|---|
+| 🐾 wilsons-spot | Wilson, today's list and the buttons. The bot keeps it to one message. |
+| 🏡 living-room | Chat, hellos and goodnights, notes, what got done |
+| 🛒 groceries | One shared list, tap to check off |
+| 📸 photo-wall | Photos of the two of you, trips, projects and Wilson |
+
+Four rooms is on purpose. Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
+
+## A day
+
+| When | What happens |
+|---|---|
+| 8 AM | Wilson says good morning with a real photo of himself, today's list, and any note your partner left you |
+| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them |
+| Evening | A quiet reminder if Wilson's dinner isn't logged. Stuck on dinner? `/meal surprise` lets Wilson pick |
+| 9 PM | He curls up: what you got done together, what's on tomorrow, goodnight |
+| Sunday, 7 PM | The week in graphs, and a bonus for both if the house reached 400 points |
+
+## Through the year
+
+Wilson has a triangle bandana for every season and holiday, and he changes by himself. The morning hello mentions it when he's wearing a fresh one.
+
+| When | He's wearing |
+|---|---|
+| Winter, spring, summer, fall | Snowflakes, flowers, suns and watermelon, leaves and acorns |
+| January 1 to 5, and December 27 to 31 | New Year |
+| February 1 to 14 | Valentine's |
+| March 10 to 17 | St. Patrick's |
+| The nine days before Easter, and Easter itself | Easter |
+| June 28 to July 4 | Fourth of July |
+| October | Spiderweb, then Halloween from the 16th |
+| The two weeks up to Thanksgiving | Thanksgiving |
+| December 1 to 26 | Christmas |
+
+You can always dress him yourself from his Outfits menu, or set him back to changing with the seasons.
+
+## Your first week
+
+- **Day 1:** Connect the bot, run `/setup`, tap *Join the house*, add your partner, load the starter chores. Stop there.
+- **Day 2:** Use only Wilson's buttons and the grocery list.
+- **Day 3:** Post ten Wilson photos with `/photo add` and mark that he's in them. They start showing up in the mornings.
+- **Weekend:** Add your bills and the next few events. Mark a trip as a countdown.
+- **End of week 1:** Look at the recap together. Delete any chore nobody cares about, and rewrite the store so it holds things you'd both really want.
+
+## Rewards worth adding
+
+Make them specific to you. A few to start from: pick the movie, no-dishes night, breakfast in bed, a long bath with no interruptions, a gaming afternoon with no chores, partner plans date night, a new toy for Wilson. Then set one shared goal for something bigger, like a weekend away.
+
+## Later, if you miss it
+
+These are left out until you want them: Google Calendar sync, receipt photos turned into bills, reading workouts from a watch, more rooms and scenes for Wilson.
