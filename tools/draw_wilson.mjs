@@ -25,7 +25,6 @@ function scene(m,o){const [a,b]=BG[m];let s='';
 const moods=['sleepy','content','happy','zoomies'],fits=['plain',...Object.keys(BANDANAS).filter(o=>o!=='paws'),'bowtie','sweater','party','shades','crown','flowers','beanie','cowboy','wizard','pirate'];
 const all=moods.flatMap(m=>fits.map(f=>[m,f]));
 await Promise.all(all.map(([m,f])=>sharp(Buffer.from(scene(m,f))).png({palette:true,quality:100,effort:10}).toFile(`${out}${m}_${f}.png`)));
-await sharp(Buffer.from(scene('happy','bandana')),{density:144}).extract({left:220,top:120,width:1160,height:1160}).resize(1024).png({palette:true}).toFile(new URL('../docs/wilson_avatar.png', import.meta.url).pathname);
 
 // ---- the wide pictures of him at home, for the top of the dashboard
 const HOME={ // wall, floor, sofa [cloth, line, cushion], rug, window

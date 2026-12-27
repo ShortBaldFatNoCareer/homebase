@@ -1,7 +1,7 @@
 // Redraws the room headers and the server's own pictures. Run: npm i sharp opentype.js wawoff2 @fontsource/fredoka && node tools/draw_server.mjs
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
 import {arm,ball,behind,cheer,cheerPaws,flower,glasses,head,heart,hug,loaf,neck,palm,path,pf,print,sitting,st} from './wilson.mjs';
-import {at,box,dots,fade,glow,many,oval,plant,sofa,spark,thing,tree} from './props.mjs';
+import {at,box,cut,dots,fade,glow,many,oval,plant,sofa,spark,thing,tree} from './props.mjs';
 import {label} from './lettering.mjs';
 const folder=name=>{const out=new URL(`../homebase/assets/${name}/`, import.meta.url).pathname;fs.mkdirSync(out,{recursive:true});return out;};
 const rooms=folder('rooms'),server=folder('server');
@@ -22,10 +22,18 @@ const HILL=(w,h)=>sheet(w,h,'#6a5fd0','#ffb39a')+dots(many(30,i=>`${(i*317+i*i*7
  +pf(`M0,${h*.66} Q${w*.25},${h*.54} ${w*.55},${h*.64} T${w},${h*.6} V${h} H0Z`,'#7a86c9')+pf(`M0,${h*.78} Q${w*.35},${h*.7} ${w*.6},${h*.77} T${w},${h*.74} V${h} H0Z`,'#5fae88');
 const bigHouse=(x,y,k)=>glow(x,y-20*k,260*k,'#ffe08a',.55)+at(x,y,k,thing('house',0,-60,2.6)+box(-104,-60,44,44,'#ffe27a','#c9a878',4,5)+box(60,-60,44,44,'#ffe27a','#c9a878',4,5));
 const flowers=(w,h)=>many(Math.ceil(w/90),i=>flower(['#fff','#ffb3cf','#ffd34d'][i%3])(i*90+30,h-20-(i%3)*(h>1000?22:9),1.3));
+// Discord cuts both to a circle and shows them tiny, so the server is his house in the day and the bot is his face on purple
+const HOME=sheet(1024,1024,'#bdf0ee','#4fb7cf')+pf('M0,860 Q512,760 1024,860 V1024 H0Z','#7ccf8a')
+ +box(688,130,96,220,'#a5322f','#7a2420',10,14)+path('M176,1060 V400 L512,110 L848,400 V1060Z','#fff3df','#c9a878',14)
+ +path('M262,850 V600 C262,290 762,290 762,600 V850Z','#ffcf5c','#8a5a38',20)
+ +path('M512,52 L60,440 Q40,486 92,490 Q140,488 160,470 L512,190 L864,470 Q884,488 932,490 Q984,486 964,440Z','#e5564f','#a5322f',16)
+ +heart('#fff')(512,136,2.6)
+ +behind(512,258,1.2,'joy',o,822,box(176,850,672,200,'#e5564f','#a5322f',0,14)+box(206,812,612,58,'#f4e6c8','#8a5a38',22,14)+many(3,i=>print(352+i*160,934,2.8)));
+const LOGO=sheet(1024,1024,'#a893f5','#5f3bb0')+cut(at(512-400*2.02,-16,2.02,neck(o)+head('happy',o)),26);
 await Promise.all([
  ...Object.entries(ROOMS).map(([k,r])=>save(1200,400,header(r),`${rooms}${k}.png`)),
- // Discord cuts the icon to a circle, so everything that matters stays in the middle
- save(1024,1024,sheet(1024,1024,'#a893f5','#6a45b8')+at(512-400*2.05,-34,2.05,neck(o)+head('happy',o)),`${server}icon.png`,512),
+ save(1024,1024,HOME,`${server}icon.png`,512),
+ save(1024,1024,LOGO,`${server}bot_logo.png`,512),
  save(960,540,HILL(960,540)+at(110,410,1.5,tree('#5fae78','#37745a'))+bigHouse(300,400,1.15)+flowers(960,540)+at(640-400*.76,2,.76,sitting('joy',o,-10,{legs:[344],mid:arm(1,[606,486],[656,352]),front:palm(660,332,14)})),`${server}banner.png`),
  save(1920,1080,HILL(1920,1080)+at(180,800,2.6,tree('#5fae78','#37745a'))+at(1780,790,2.4,tree('#5fae78','#37745a'))+bigHouse(620,800,2.3)+flowers(1920,1080)+at(1240-400*1.5,10,1.5,sitting('joy',o,-10,{legs:[344],mid:arm(1,[606,486],[656,352]),front:palm(660,332,14)})),`${server}invite.png`),
  save(1360,480,HILL(1360,480)+flowers(1360,480)+bigHouse(470,350,1.12)+at(960-400*.82,-88,.82,loaf('happy',o)),`${server}profile_banner.png`),
