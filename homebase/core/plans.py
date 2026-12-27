@@ -158,7 +158,7 @@ def parse_log(text: str, day: Day | None = None) -> tuple[Lift, ...]:
         weight = _WEIGHT.fullmatch(done.strip())
         sets = [_COUNT.fullmatch(part.strip()) for part in (weight[2] if weight else done).split(",") if part.strip()]
         said = {_unit(count[2]) for count in sets if count and count[2]}
-        clock_time = ":" in before and before[-1:].isdigit() and before.strip().casefold() not in units  # 1:30 was cut in two
+        clock_time = re.search(r"\d:\d", line) and before.casefold() not in units  # 1:30 would be cut in two
         if not colon or not sets or not all(sets) or len(said) > 1 or clock_time:
             raise UserError(f'I can\'t read {_quote(line)}. Write it like "Push-up: 10, 10, 8", "Goblet squat: 25 lb x 10, 10, 10", "Plank: 30s, 30s" or "Walk: 20 min".')
         name, counts = _name(before, line), tuple(int(count[1]) for count in sets)
@@ -246,8 +246,9 @@ def today(conn, user_id: int, day: date) -> Today | None:
 
 
 def shared_today(conn, user_id: int, day: date) -> Today | None:
-    """today() for the places both people see. Nothing is planned for someone who is away."""
-    return today(conn, user_id, day) if prefs.get(conn, user_id).share_plan and not away.is_away(conn, user_id, day) else None
+    """today() for the places both people see. Someone who is away has nothing planned, only what they did anyway."""
+    now = today(conn, user_id, day) if prefs.get(conn, user_id).share_plan else None
+    return now if now and (now.done or not away.is_away(conn, user_id, day)) else None
 
 
 # ---- doing it

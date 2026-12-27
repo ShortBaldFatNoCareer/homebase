@@ -299,7 +299,7 @@ def test_whatever_is_saved_can_be_read_again(conn):
 
 def test_a_time_with_a_colon_is_refused_not_misread():
     day, = plans.parse("A\nPlank 2x30-60s\nJog 20 min\nBlock: 2 3x8")
-    for text in ("Plank: 1:30, 1:15", "Jog: 22:30", "Carry: 25 lb x 1:30"):
+    for text in ("Plank: 1:30, 1:15", "Jog: 22:30", "Plank 1:30", "Carry: 25 lb x 1:30"):
         with pytest.raises(UserError, match="can't read"):
             plans.parse_log(text, day)
     assert plans.parse_log("Block: 2: 8, 8", day) == (Lift("Block: 2", (8, 8)),)
@@ -310,6 +310,8 @@ def test_nothing_is_planned_in_shared_places_while_away(conn, now):
     away.add(conn, ANN, now.date(), now.date(), now.date())
     assert fitness.summary(conn, now.date()) == [] and plans.shared_today(conn, ANN, now.date()) is None
     assert at(conn, now).due  # their own card still opens
+    do(conn, now)
+    assert plans.shared_today(conn, ANN, now.date()).done == "Push"
 
 
 def test_an_old_card_is_refused_even_when_an_id_is_used_again(conn, now):

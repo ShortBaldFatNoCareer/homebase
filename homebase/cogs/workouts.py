@@ -432,7 +432,7 @@ class Workouts(ui.Board):
         for member in db.members(conn):
             user_id = member["user_id"]
             rows = _person(conn, user_id, today)
-            shared = shared or bool(rows)
+            shared = shared or bool(rows) or plans.get(conn, user_id) is not None
             week = f"{fitness.week_count(conn, user_id, today)} of {fitness.target(conn, user_id, today)} workout days this week"
             people.append("\n".join([f"**{esc(member['name'])}** · {week}", *rows]))
         if not shared:
