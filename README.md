@@ -33,10 +33,12 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 **5. In Discord**
 1. `/join` to add yourself, then `/join partner:@them`.
-2. `/setup` creates #dashboard, #home, #groceries and #photos, visible to the two of you.
+2. `/setup` creates #🐾・wilsons-spot (the dashboard), #🏡・living-room (home), #🛒・groceries and #📸・photo-wall, visible to the two of you.
 3. Press **Load starter chores and rewards**, or start from scratch.
 
 ## Everyday use
+
+No need to remember commands: tap **➕ Add** to put something in and **❓ Help** (or `/help`) for the rest.
 
 | | |
 |---|---|

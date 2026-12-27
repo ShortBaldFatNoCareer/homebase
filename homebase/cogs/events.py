@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .. import ui
-from ..core import db, events
+from ..core import db, events, recur
 
 log = logging.getLogger("homebase")
 
@@ -92,6 +92,19 @@ class Events(commands.Cog):
                 pairs.append((day, f"{r['title']} · {_day(day)}", str(r["id"])))
         return ui.choices([(label, value) for _, label, value in sorted(pairs)], current)
 
+    async def create(self, interaction: discord.Interaction, title: str, first: date, at: str | None, rule: str, *,
+                     minutes: int = 60, location: str = "", quiet: bool = False) -> str:
+        """Add an event and copy it to Discord. Defers the interaction once the input is known to be good."""
+        event_id = events.add(self.bot.conn, title, first, self.bot.today(), at=at, minutes=minutes, location=location,
+                              rule=rule, user_id=interaction.user.id)
+        await interaction.response.defer(ephemeral=quiet, thinking=quiet)
+        await self.mirror(event_id)
+        self.bot.refresh_dashboard()
+        row = events.get(self.bot.conn, event_id)
+        repeat = "" if row["rule"] == "once" else f", {recur.describe(row['rule'])}"
+        line = discord.utils.escape_markdown(events.describe_line(row))
+        return f"📅 Added: {_day(date.fromisoformat(row['date']))}{repeat}, {line}"
+
     @group.command(name="add", description="Add an event")
     @app_commands.describe(day="today, friday, 1/15 or 2027-01-15", time="Like 7pm or 19:00. Leave empty for all day",
                            minutes="How long (default 60)")
@@ -100,16 +113,10 @@ class Events(commands.Cog):
                   day: app_commands.Range[str, 1, 20], time: app_commands.Range[str, 1, 10] | None = None,
                   minutes: app_commands.Range[int, 1, 1440] = 60, location: app_commands.Range[str, 1, 100] | None = None,
                   repeats: str = "once"):
-        today = self.bot.today()
-        first = ui.parse_day(day, today)
-        event_id = events.add(self.bot.conn, title, first, today, at=time, minutes=minutes, location=location or "",
-                              rule=events.rule_for(repeats, first), user_id=interaction.user.id)
-        await interaction.response.defer()
-        await self.mirror(event_id)
-        self.bot.refresh_dashboard()
-        line = discord.utils.escape_markdown(events.describe_line(events.get(self.bot.conn, event_id)))
-        repeat = "" if repeats == "once" else f", {repeats}"
-        await interaction.followup.send(f"📅 Added: {_day(first)}{repeat}, {line}")
+        first = ui.parse_day(day, self.bot.today())
+        text = await self.create(interaction, title, first, time, events.rule_for(repeats, first),
+                                 minutes=minutes, location=location or "")
+        await interaction.followup.send(text)
 
     @group.command(name="agenda", description="What's coming up")
     async def agenda(self, interaction: discord.Interaction, days: app_commands.Range[int, 1, 60] = 7):

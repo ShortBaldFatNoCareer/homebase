@@ -15,7 +15,7 @@ from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "dashboard"]
+COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "dashboard"]
 CHANNELS = ("dashboard", "home", "groceries", "photos")
 OPEN_COMMANDS = {"setup", "join"}  # usable before you are a member; they do their own checks
 
@@ -102,6 +102,11 @@ class HomebaseBot(commands.Bot):
         return False
 
     # ---- posting
+    def where(self, name: str) -> str:
+        """A household channel as a tappable mention, whatever it has been renamed to."""
+        channel_id = db.get_setting(self.conn, f"channel:{name}")
+        return f"<#{channel_id}>" if channel_id else f"#{name}"
+
     def home_channel(self, name: str) -> discord.TextChannel | None:
         channel_id = db.get_setting(self.conn, f"channel:{name}")
         channel = self.get_channel(int(channel_id)) if channel_id else None

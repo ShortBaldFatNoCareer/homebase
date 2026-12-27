@@ -1,16 +1,47 @@
 """Recurrence rules: once | daily | every:N | weekly:mon,thu | monthly:15 | yearly:03-14"""
 import calendar
+import re
 from datetime import date, timedelta
 
 from .errors import UserError
 
 DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
-HELP = "Use: once, daily, every:3, weekly:mon,thu, monthly:15 or yearly:03-14"
+HELP = "Try: every day, every week, mondays, every 3 days, monthly or once"
 
 
-def parse(text: str) -> str:
+def _weekday(word: str) -> str | None:
+    """"thu", "thurs", "thursday" or "thursdays" -> "thu"."""
+    names = ("mondays", "tuesdays", "wednesdays", "thursdays", "fridays", "saturdays", "sundays")
+    return next((n[:3] for n in names if len(word) >= 3 and n.startswith(word)), None)
+
+
+def _words(text: str, day: date | None) -> str | None:
+    """Plain words -> rule syntax, or None. `day` is what "weekly", "monthly" and "yearly" hang on."""
+    words = [w for w in re.split(r"[\s,&]+", text.lower()) if w not in ("", "and", "every", "on", "the")]
+    said = " ".join(words)
+    if said in ("once", "one time", "just once"):
+        return "once"
+    if said in ("day", "daily", "everyday"):
+        return "daily"
+    if said in ("other day", "other week"):
+        return "every:2" if said == "other day" else "every:14"
+    if day and said in ("week", "weekly"):
+        return f"weekly:{DAYS[day.weekday()]}"
+    if day and said in ("month", "monthly"):
+        return f"monthly:{day.day}"
+    if day and said in ("year", "yearly"):
+        return f"yearly:{day.month:02d}-{day.day:02d}"
+    if match := re.fullmatch(r"(\d+) (day|week)s?", said):
+        return f"every:{int(match[1]) * (7 if match[2] == 'week' else 1)}"
+    if match := re.fullmatch(r"month(?:ly)?(?: day)? (\d+)(?:st|nd|rd|th)?", said):
+        return f"monthly:{match[1]}"
+    picked = [_weekday(w) for w in words]
+    return "weekly:" + ",".join(picked) if picked and all(picked) else None
+
+
+def parse(text: str, day: date | None = None) -> str:
     """Validate and normalise what a person typed. Raises UserError."""
-    raw = text.strip().lower().replace(" ", "")
+    raw = _words(text, day) or text.strip().lower().replace(" ", "")
     kind, _, arg = raw.partition(":")
     try:
         if kind in ("once", "daily") and not arg:

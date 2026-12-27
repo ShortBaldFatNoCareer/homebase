@@ -113,7 +113,7 @@ class ConfirmView(ui.GatedView):
             "home", f"🎁 {escape_markdown(db.member_name(bot.conn, user_id))} got **{name}** ({row['cost']} points).",
             ping=partners, view=buttons)
         if posted is None:
-            await interaction.followup.send("I couldn't post it to #home. It's waiting in /store pending.", ephemeral=True)
+            await interaction.followup.send(f"I couldn't post it to {bot.where('home')}. It's waiting in /store pending.", ephemeral=True)
 
     @discord.ui.button(label="Never mind", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

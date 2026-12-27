@@ -5,7 +5,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import charts, ui
-from ..core import bills, db, events
+from ..core import bills, db, events, recur
 from ..core.errors import UserError
 
 REPEATS = [app_commands.Choice(name=r, value=r) for r in events.REPEATS if r != "daily"]
@@ -27,6 +27,15 @@ def _pay(interaction: discord.Interaction, instance_id: int, rev: int, cents: in
     if paid["next_due"]:
         text += f" Next one {_day(paid['next_due'])}."
     return text, ui.persistent(UnpayButton(instance_id, paid["rev"]))
+
+
+def add_bill(bot, name: str, cents: int, rule: str, first: date, *, category: str = "Other",
+             payer: int | None = None, autopay: bool = False) -> str:
+    bill_id = bills.add(bot.conn, name, cents, rule, first, category=category, payer=payer, autopay=autopay)
+    bot.refresh_dashboard()
+    row = next(r for r in bills.open_instances(bot.conn) if r["bill_id"] == bill_id)
+    return (f"🧾 Added {_name(row['name'])}: {bills.money(cents)}, {recur.describe(row['rule'])}, "
+            f"first due {_day(date.fromisoformat(row['due']))}.")
 
 
 class AmountModal(ui.GatedModal, title="Confirm the amount"):
@@ -129,11 +138,9 @@ class Bills(commands.Cog):
                   category: app_commands.Range[str, 1, 40] = "Other", payer: discord.Member | None = None, autopay: bool = False):
         cents = bills.parse_money(amount)
         first = ui.parse_day(due, self.bot.today())
-        bills.add(self.bot.conn, name, cents, events.rule_for(repeats, first), first, category=category,
-                  payer=payer.id if payer else None, autopay=autopay)
-        self.bot.refresh_dashboard()
-        await interaction.response.send_message(
-            f"🧾 Added {_name(name)}: {bills.money(cents)}, {repeats}, first due {_day(first)}.")
+        await interaction.response.send_message(add_bill(
+            self.bot, name, cents, events.rule_for(repeats, first), first, category=category,
+            payer=payer.id if payer else None, autopay=autopay))
 
     @group.command(name="list", description="Open bills")
     async def list_(self, interaction: discord.Interaction):
