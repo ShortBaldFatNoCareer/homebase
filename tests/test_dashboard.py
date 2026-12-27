@@ -180,7 +180,7 @@ def test_digest_pings_only_people_at_home(conn, quiet_modules):
         await dashboard.Dashboard(bot).digest(bot.today())
 
     asyncio.run(run())
-    assert [(c, k["ping"]) for c, k in posts] == [("home", [ANN])] and len(posts[0][1]["embed"]) <= 6000
+    assert [(c, k["ping"]) for c, k in posts] == [("home", [ANN])] and len(posts[0][1]["embeds"][0]) <= 6000
 
 
 def test_weekly_target_bonus_shows_as_points_but_not_toward_the_team_goal(conn):

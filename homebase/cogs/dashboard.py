@@ -8,7 +8,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import charts, ui
-from ..core import away, backup, bills, chores, db, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
+from ..core import away, backup, bills, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
 from . import household
 from .chores import DoneButton
 from .fitness import LogWorkoutButton
@@ -17,7 +17,7 @@ from .photos import wilson_url
 from .notes import NoteButton
 from .quick import AddButton, HelpButton
 from .store import OpenStoreButton
-from .wilson import WilsonButton, wilson_file
+from .wilson import WilsonButton, dream_page, wilson_file
 
 log = logging.getLogger("homebase")
 
@@ -177,6 +177,7 @@ class Dashboard(commands.Cog):
         bot = self.bot
         today = bot.today()
         _reconcile(bot.conn, today)
+        dreams.settle(bot.conn, today - timedelta(days=1))
         expired = store.expire(bot.conn, bot.now())
         if expired:
             rows = [f"• {r['name']}: {r['cost']} pts back to {db.member_name(bot.conn, r['buyer'])}" for r in expired]
@@ -190,26 +191,33 @@ class Dashboard(commands.Cog):
         if not members:
             return
         _reconcile(bot.conn, today)
+        dreams.settle(bot.conn, today - timedelta(days=1))  # in case the 3 AM job was missed
         ping = [m["user_id"] for m in members if not away.is_away(bot.conn, m["user_id"], today)]
         embed, held = digest_embed(bot.conn, today), []
+        embeds, files = [embed], []
+        if dream := dreams.untold(bot.conn):
+            page, postcard = dream_page(bot.conn, dream)
+            embeds.append(page)
+            files.append(postcard)
         for note in notes.due(bot.conn, today):
             name = ui.clip(f"💌 Wilson carried a note from {db.member_name(bot.conn, note['sender'])}", 256)
             value = ui.clip(discord.utils.escape_markdown(note["text"]), 1024)
-            if len(embed) + len(name) + len(value) > 6000 or len(embed.fields) >= 25:
+            if sum(map(len, embeds)) + len(name) + len(value) > 6000 or len(embed.fields) >= 25:
                 break  # the rest go out tomorrow
             embed.insert_field_at(len(held), name=name, value=value, inline=False)
             held.append(note["id"])
         if url := await wilson_url(bot):
             embed.set_thumbnail(url=None)
             embed.set_image(url=url)
-            picture = {}
         else:
-            picture = {"file": wilson_file(bot)}
-        sent = await bot.post("home", ping=ping, embed=embed, **picture)
+            files.append(wilson_file(bot))
+        sent = await bot.post("home", ping=ping, embeds=embeds, files=files)
         if sent is None and bot.home_channel("home"):
             raise RuntimeError("the digest was not posted")  # the job runner retries
         if sent is not None:
             notes.mark_delivered(bot.conn, held)
+            if dream:
+                dreams.mark_told(bot.conn, dream["day"])
         bot.refresh_dashboard()
 
     async def recap_message(self, day: date, final: bool) -> tuple[discord.Embed, list[discord.File]]:

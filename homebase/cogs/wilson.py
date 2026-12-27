@@ -1,4 +1,4 @@
-"""/wilson: log his care, see how he is, treat him, pet him and dress him up."""
+"""/wilson: log his care, see how he is, treat him, pet him, dress him up and leaf through his dreams."""
 from datetime import date, time, timedelta
 
 import discord
@@ -6,9 +6,9 @@ from discord import app_commands
 from discord.ext import commands
 from discord.utils import escape_markdown
 
-from .. import ui
+from .. import scrapbook, ui
 from ..bot import HomebaseBot, say
-from ..core import care, db, points, wilson
+from ..core import care, db, dreams, points, wilson
 
 DID = {"fed": "fed", "walk": "walked", "groom": "groomed"}
 LOGGED = {"fed": "Meal", "walk": "Walk", "groom": "Grooming"}
@@ -41,6 +41,36 @@ def wilson_embed(bot: HomebaseBot) -> tuple[discord.Embed, discord.File]:
     embed = ui.embed("🐶 Wilson", "\n".join(rows))
     embed.set_image(url="attachment://wilson.png")
     return embed, wilson_file(bot)
+
+
+def dream_page(conn, dream) -> tuple[discord.Embed, discord.File]:
+    """Last night's dream, for the morning post."""
+    place = dreams.PLACES[dream["place"]]
+    emoji, find = place.finds[dream["find"]]
+    embed = ui.embed("🌙 Wilson's dream", f"{place.line}\nHe woke up with a small find: {emoji} **{find}**")
+    embed.set_footer(text=f"{sum(map(len, dreams.found(conn).values()))} of {dreams.TOTAL} finds")
+    embed.set_image(url="attachment://dream.png")
+    return embed, discord.File(dreams.picture(dream["place"]), filename="dream.png")
+
+
+async def scrapbook_page(bot: HomebaseBot) -> tuple[discord.Embed, discord.File, "ScrapbookView"]:
+    found = dreams.found(bot.conn)
+    if found:
+        text = f"{sum(map(len, found.values()))} of {dreams.TOTAL} finds so far. Pick a place to look closer."
+    else:
+        text = ("Every page is waiting for its first dream. After a good day at home, Wilson dreams of somewhere lovely "
+                "and wakes up with a small find to keep in here.")
+    embed = ui.embed("📖 Wilson's scrapbook", "\n".join([text, dreams.line(bot.conn, bot.today()) or ""]))
+    embed.set_image(url="attachment://scrapbook.png")
+    cards = [(dreams.picture(code), len(found.get(code, ()))) for code in dreams.PLACES]
+    return embed, await bot.render(scrapbook.page, cards, filename="scrapbook.png"), ScrapbookView(found)
+
+
+async def show_scrapbook(interaction: discord.Interaction) -> None:
+    """Redraw the message that was clicked as the scrapbook."""
+    await interaction.response.defer()
+    embed, file, view = await scrapbook_page(interaction.client)
+    await interaction.edit_original_response(content=None, embed=embed, attachments=[file], view=view)
 
 
 async def show_panel(interaction: discord.Interaction, note: str | None = None) -> None:
@@ -201,6 +231,40 @@ class Panel(ui.GatedView):
         await interaction.response.edit_message(content=f"🛍️ Wilson's wardrobe. You have {have} points.",
                                                 embeds=[], attachments=[], view=ShopView(bot.conn, bot.today(), panel=True))
 
+    @discord.ui.button(label="Scrapbook", emoji="📖", row=1)
+    async def scrapbook(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await show_scrapbook(interaction)
+
+
+class ScrapbookView(ui.GatedView):
+    """Under the scrapbook and under each postcard in it. Back goes up a page, and the top is Wilson's panel."""
+
+    def __init__(self, found: dict[str, set[int]], place: str | None = None):
+        super().__init__()
+        self.place = place
+        self.pick.options = [discord.SelectOption(label=dreams.PLACES[code].name, value=code, default=code == place,
+                                                  description=f"{len(finds)} of {len(dreams.PLACES[code].finds)} finds")
+                             for code, finds in found.items()]
+        if not found:
+            self.remove_item(self.pick)
+
+    @discord.ui.select(placeholder="Look at a postcard")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        code, found = select.values[0], dreams.found(interaction.client.conn)
+        place = dreams.PLACES[code]
+        finds = [f"{emoji} {name}" if i in found[code] else "▫️ Still to find" for i, (emoji, name) in enumerate(place.finds)]
+        embed = ui.embed(f"📖 {place.name}", "\n".join([place.line, "", *finds]))
+        embed.set_image(url="attachment://dream.png")
+        self.stop()
+        await interaction.response.defer()
+        await interaction.edit_original_response(embed=embed, view=ScrapbookView(found, code),
+                                                 attachments=[discord.File(dreams.picture(code), filename="dream.png")])
+
+    @discord.ui.button(label="Back")
+    async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        self.stop()
+        await (show_scrapbook if self.place else show_panel)(interaction)
+
 
 class TreatButton(ui.GatedButton, template=r"hb:wilson:treat"):
     def __init__(self):
@@ -360,6 +424,12 @@ class Wilson(commands.Cog):
         have = points.balance(self.bot.conn, interaction.user.id)
         await interaction.response.send_message(
             f"🛍️ Wilson's wardrobe. You have {have} points.", view=ShopView(self.bot.conn, self.bot.today()), ephemeral=True)
+
+    @group.command(description="Look through Wilson's dreams")
+    async def scrapbook(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        embed, file, view = await scrapbook_page(self.bot)
+        await interaction.followup.send(embed=embed, file=file, view=view, ephemeral=True)
 
 
 async def setup(bot: HomebaseBot) -> None:

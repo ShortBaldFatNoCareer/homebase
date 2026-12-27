@@ -19,7 +19,7 @@ from homebase.bot import HomebaseBot
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import care, db, events, meals, notes, points
+from homebase.core import care, db, dreams, events, meals, notes, points
 
 from .conftest import ANN, BEN, TZ
 
@@ -905,3 +905,112 @@ def test_surprise_dinner_keeps_tonights_cook(run):
         assert tonight["title"] == "Tacos" and tonight["cook"] == BEN
 
     run(scenario)
+
+
+def labels(message):
+    return [item.get("label") for row in message["components"] for item in row["components"]]
+
+
+
+MORNING = datetime(2027, 1, 14, 8, 0, tzinfo=TZ)
+
+
+def only_jobs(bot, *names):
+    bot.jobs = [job for job in bot.jobs if job.name in names]
+
+
+def test_a_dream_is_told_once_even_when_the_post_fails_first(run, postcards):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 25, "chore", "a", "", bot.now())
+        points.earn(bot.conn, BEN, 15, "wilson", "b", "", bot.now())
+        only_jobs(bot, "day_rollover", "digest")
+        fake.clock[0], fake.fail_posts = MORNING, True  # the bot was off at 3 AM, so the rollover is late too
+        for minute in range(3):
+            fake.clock[0] = MORNING + timedelta(minutes=minute)
+            await bot.run_due_jobs(fake.clock[0])
+        assert dreams.untold(bot.conn)
+        fake.fail_posts = False
+        for minute in range(3, 6):
+            fake.clock[0] = MORNING + timedelta(minutes=minute)
+            await bot.run_due_jobs(fake.clock[0])
+        hello, = [m for m in fake.in_channel("home") if m["embeds"]]
+        greeting, dream = hello["embeds"]
+        assert "Good morning" in greeting["title"] and dream["title"] == "🌙 Wilson's dream"
+        assert "woke up with" in dream["description"] and dream["footer"]["text"] == "1 of 40 finds"
+        assert dream["image"]["url"] == "attachment://dream.png" and len(hello["attachments"]) == 2
+        assert dreams.untold(bot.conn) is None
+
+        fake.clock[0] = MORNING + timedelta(days=1)  # a quiet day in between, so only the greeting
+        await bot.run_due_jobs(fake.clock[0])
+        assert len(fake.in_channel("home")[-1]["embeds"]) == 1
+        assert bot.conn.execute("SELECT COUNT(*) FROM dreams").fetchone()[0] == 1
+
+    run(scenario, expected=("could not post", "job digest failed"))
+
+
+def test_the_digest_dreams_without_the_night_job_and_never_about_today(run, postcards):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 40, "chore", "a", "", bot.now())
+        fake.clock[0] = MORNING
+        points.earn(bot.conn, ANN, 40, "chore", "b", "", bot.now())
+        only_jobs(bot, "digest")
+        await bot.run_due_jobs(MORNING)
+        assert [row["day"] for row in bot.conn.execute("SELECT day FROM dreams")] == ["2027-01-13"]
+        assert len(fake.in_channel("home")[-1]["embeds"]) == 2
+
+    run(scenario)
+
+
+def test_a_morning_full_of_notes_leaves_room_for_the_dream(run, postcards):
+    async def scenario(bot, fake):
+        await household(fake)
+        points.earn(bot.conn, ANN, 40, "chore", "a", "", bot.now())
+        for _ in range(12):
+            notes.hold(bot.conn, ANN, "x" * 500, bot.now())
+        fake.clock[0] = MORNING
+        only_jobs(bot, "digest")
+        await bot.run_due_jobs(MORNING)  # FakeDiscord refuses more than 6000 characters over all embeds
+        assert len(fake.in_channel("home")[-1]["embeds"]) == 2
+        assert 0 < len(notes.due(bot.conn, bot.today())) < 12
+
+    run(scenario)
+
+
+def test_the_scrapbook_fills_up_and_opens_at_a_place(run, postcards):
+    async def scenario(bot, fake):
+        await household(fake)
+        await bot.get_cog("Dashboard").refresh()
+        dashboard = fake.in_channel("dashboard")[0]
+        panel = (await fake.click(ANN, dashboard, "Wilson")).messages[-1]
+        await fake.click(ANN, panel, "Pet")
+        await fake.click(ANN, panel, "Scrapbook")
+        assert not panel["content"] and labels(panel) == ["Back"]
+        assert "waiting for its first dream" in panel["embeds"][0]["description"] and "0 of 40" in panel["embeds"][0]["description"]
+        assert [a["filename"] for a in panel["attachments"]] == ["scrapbook.png"]
+        await fake.click(ANN, panel, "Back")
+        assert fake.button(panel, "Fed")
+
+        for place, find in (("moon", 0), ("beach", 1), ("moon", 2)):
+            bot.conn.execute("INSERT INTO dreams(day,place,find) VALUES((SELECT COUNT(*) FROM dreams),?,?)", (place, find))
+        book = await fake.command(BEN, "wilson scrapbook")
+        assert book.ephemeral
+        page = book.messages[-1]
+        assert "3 of 40 finds" in page["embeds"][0]["description"]
+        assert [(o["label"], o["description"]) for o in fake.button(page, 3)["options"]] == [
+            ("The beach", "1 of 4 finds"), ("The moon", "2 of 4 finds")]
+        await fake.click(BEN, page, 3, values=["moon"])
+        shown = page["embeds"][0]
+        assert shown["title"] == "📖 The moon" and "Crumb of moon cheese" in shown["description"]
+        assert shown["description"].count("Still to find") == 2 and "Toy rocket" not in shown["description"]
+        assert [a["filename"] for a in page["attachments"]] == ["dream.png"]
+        await fake.click(BEN, page, "Back")
+        assert page["embeds"][0]["title"] == "📖 Wilson's scrapbook"
+        await fake.click(BEN, page, "Back")
+        assert fake.button(page, "Fed")
+        assert "private household bot" in (await fake.command(STRANGER, "wilson scrapbook")).text
+
+    run(scenario)
+
+

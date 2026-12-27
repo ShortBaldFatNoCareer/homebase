@@ -122,7 +122,7 @@ def test_weight_never_appears_in_shared_output(conn):
         assert len(embed) <= 6000 and "187" not in text and "weight" not in text
 
 
-def test_every_scheduled_job_runs_on_a_real_week(tmp_path):
+def test_every_scheduled_job_runs_on_a_real_week(tmp_path, postcards):
     path = tmp_path / "home.db"
     conn = db.connect(path)
     for user_id, name in ((ANN, "Ann"), (BEN, "Ben")):
@@ -149,7 +149,8 @@ def test_every_scheduled_job_runs_on_a_real_week(tmp_path):
     states = {(r["job"], r["state"]) for r in conn.execute("SELECT job, state FROM job_runs")}
     assert not [s for s in states if s[1] == "failed"]
     assert {"day_rollover", "backup", "digest", "recap"} <= {job for job, state in states if state == "sent"}
-    titles = [k["embed"].title for _, _, k in posts if "embed" in k]
+    titles = [e.title for _, _, k in posts for e in k.get("embeds", [k.get("embed")]) if e]
     assert any("Good morning" in t for t in titles) and any("Week in review" in t for t in titles)
+    assert titles.count("🌙 Wilson's dream") == 1
     assert list((tmp_path / "backups").glob("homebase-*.db"))
     conn.close()
