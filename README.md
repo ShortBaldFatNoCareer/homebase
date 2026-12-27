@@ -34,28 +34,29 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 **5. In Discord**
 1. `/join` to add yourself, then `/join partner:@them`.
-2. `/setup` creates #🐾・wilsons-spot (the dashboard), #📅・calendar, #🏡・living-room (home), #🛒・groceries and #📸・photo-wall, visible to the two of you.
+2. `/setup` creates #📖・start-here (how it works and the house rules), #✅・today (the dashboard), #📅・calendar, #🎁・rewards, #💬・chat, #🛒・groceries and #📸・photos, visible to the two of you.
 3. Press **Load starter chores and rewards**, or start from scratch.
 
 ## Everyday use
 
-No need to remember commands. #🐾・wilsons-spot is one message with Wilson, today and a button for each thing to do: tap what's done,
+No need to remember commands. #✅・today is one message with Wilson, today and a button for each thing to do: tap what's done,
 tap **➕ Add** to put something in, and **☰ More** for the rest. The commands below do the same and a little extra.
 
 | | |
 |---|---|
-| Finish a chore | tap it in #🐾・wilsons-spot, or `/chore done`. Can't choose? **🎲 Pick for me** |
-| Say thank you | **💛 Thanks** under what your partner did, in #🏡・living-room |
+| Tapped by mistake | **↩️ Undo**, or `/undo` |
+| Finish a chore | tap it in #✅・today, or `/chore done`. Can't choose? **🎲 Pick for me** |
+| Say thank you | **💛 Thanks** under what your partner did, in #💬・chat |
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout**, or `/fit log` |
 | Bills | **✅ Paid** on the day it's due, or `/bill add`, `/bill paid`, `/bill chart` |
 | Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
-| Projects | `/project new`, `/project task`, `/project view` |
-| Photos | `/photo add`, `/photo browse` |
-| Spend points | `/store browse` |
+| Projects | **☰ More** > Projects, or `/project new`, `/project task`, `/project view` |
+| Photos | **📷 Add a photo** in #📸・photos, or `/photo add`, `/photo browse` |
+| Spend points | **🎁 Get** in #🎁・rewards, or `/store browse` |
 | Wilson | `/wilson fed`, `walked`, `groomed`, `see`, `treat`, `pet`, `shop`, `scrapbook` |
-| You | **☰ More** has notes, your points, this week, away, undo and the shared goal, or `/note`, `/me`, `/recap`, `/away`, `/undo` |
+| You | **☰ More** has notes, your points, this week, all chores and how to change them, away and the shared goal, or `/note`, `/me`, `/recap`, `/away` |
 
 Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yearly:03-14`.
 

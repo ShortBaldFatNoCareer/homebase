@@ -10,14 +10,14 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .config import Config
-from .core import clock, db, fresh_start
+from .core import clock, db
 from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "calendar", "dashboard"]
-CHANNELS = ("dashboard", "calendar", "home", "groceries", "photos")  # from top to bottom
-BOARDS = ("dashboard", "calendar")  # one living message each, and only the bot posts there
+COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "calendar", "guide", "rewards", "dashboard"]
+CHANNELS = ("guide", "dashboard", "calendar", "rewards", "home", "groceries", "photos")  # from top to bottom
+BOARDS = ("guide", "dashboard", "calendar", "rewards", "groceries")  # one living message each, and only the bot posts there
 OPEN_COMMANDS = {"setup", "join"}  # usable before you are a member; they do their own checks
 
 
@@ -80,7 +80,7 @@ class HomebaseBot(commands.Bot):
         self.conn = conn if conn is not None else db.connect(cfg.db_path)
         self.jobs: list[Job] = []
         self.chart_lock = asyncio.Lock()
-        self.refreshers: list[Callable[[], Awaitable[None]]] = []  # one for each living message that shows the day
+        self.refreshers: list[Callable[[], Awaitable[None]]] = []  # one for each living message
         self._refresh_task: asyncio.Task | None = None
 
     # ---- time
@@ -129,7 +129,7 @@ class HomebaseBot(commands.Bot):
             return None
 
     def refresh_dashboard(self) -> None:
-        """Ask for an update of the dashboard and the calendar. Bursts collapse into one edit."""
+        """Ask for an update of the living messages. Bursts collapse into one edit."""
         if not self.refreshers or (self._refresh_task and not self._refresh_task.done()):
             return
 
@@ -211,9 +211,4 @@ class HomebaseBot(commands.Bot):
         guild = self.get_guild(self.cfg.guild_id)
         if guild is None:
             log.error("I'm not in the server with id %s. Check GUILD_ID and the invite link.", self.cfg.guild_id)
-        else:
-            try:
-                fresh_start.run(self.conn, self.cfg.db_path, guild.owner_id)
-            except Exception:
-                log.exception("the fresh start failed")
         self.refresh_dashboard()

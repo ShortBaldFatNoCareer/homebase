@@ -161,8 +161,7 @@ async def open_choices(interaction: discord.Interaction, current: str):
 
 
 async def chore_choices(interaction: discord.Interaction, current: str):
-    rows = interaction.client.conn.execute("SELECT id, name FROM chores WHERE active=1 ORDER BY name")
-    return ui.choices([(r["name"], str(r["id"])) for r in rows], current)
+    return ui.choices([(r["name"], str(r["id"])) for r in chores.every(interaction.client.conn)], current)
 
 
 async def schedule_choices(interaction: discord.Interaction, current: str):
@@ -184,6 +183,16 @@ def add_chore(bot, name: str, schedule: str, points: int, who: str | None = None
     bot.refresh_dashboard()
     return (f"🧹 New chore: **{escape_markdown(item['name'])}** · {points} pts · "
             f"{recur.describe(item['rule'])} · first {day_text(item['due'], today)}")
+
+
+def change_chore(bot, user_id: int, chore_id: int, name: str | None, points: int | None, schedule: str | None, who: str | None) -> str:
+    """Change what was given, and say how it is now."""
+    chores.edit(bot.conn, chore_id, bot.today(), name=name, points_=points, rule=schedule, **owner(who))
+    bot.refresh_dashboard()
+    row = chores.active(bot.conn, chore_id)
+    turns = {"anyone": "anyone", "rotate": "taking turns"}.get(row["assign"]) or db.member_name(bot.conn, row["assignee"])
+    return (f"✏️ {db.member_name(bot.conn, user_id)} updated **{escape_markdown(row['name'])}**: "
+            f"{row['points']} pts · {recur.describe(row['rule'])} · {turns}")
 
 
 def owner(who: str | None) -> dict:
@@ -242,12 +251,7 @@ class Chores(commands.Cog):
         if name is None and points is None and schedule is None and who is None:
             raise UserError("Tell me what to change: name, points, schedule or who.")
         await interaction.response.defer(ephemeral=True)
-        chores.edit(self.bot.conn, chore_id, self.bot.today(), name=name, points_=points, rule=schedule, **owner(who))
-        row = self.bot.conn.execute("SELECT * FROM chores WHERE id=?", (chore_id,)).fetchone()
-        turns = {"anyone": "anyone", "rotate": "taking turns"}.get(row["assign"]) or db.member_name(self.bot.conn, row["assignee"])
-        await tell(interaction, f"✏️ {db.member_name(self.bot.conn, interaction.user.id)} updated **{escape_markdown(row['name'])}**: "
-                                f"{row['points']} pts · {recur.describe(row['rule'])} · {turns}")
-        self.bot.refresh_dashboard()
+        await tell(interaction, change_chore(self.bot, interaction.user.id, chore_id, name, points, schedule, who))
 
     @chore.command(description="Remove a chore")
     @app_commands.autocomplete(chore=chore_choices)

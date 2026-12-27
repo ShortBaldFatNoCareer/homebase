@@ -33,7 +33,7 @@ def list_view(conn) -> tuple[discord.Embed, discord.ui.View]:
     if any(i["checked"] for i in items):
         buttons.append(ClearButton())
     left = sum(not i["checked"] for i in items)
-    text = f"{left} to get. Tap an item when it's in the cart." if items else "The list is empty."
+    text = f"{left} to get. Tap an item when it's in the cart." if items else "Nothing to get. Tap ➕ Add when you run out of something."
     if pages > 1:
         text += f"\nPage {page + 1} of {pages}"
     return ui.embed("🛒 Grocery list", text), ui.persistent(*buttons)
@@ -189,10 +189,18 @@ class Groceries(commands.Cog):
         self.bot = bot
         self.lock = asyncio.Lock()
 
+    async def cog_load(self) -> None:
+        self.bot.refreshers.append(self.start)
+
+    async def start(self) -> None:
+        """An empty room explains nothing, so the list is there before its first item."""
+        if not db.get_setting(self.bot.conn, MESSAGE_KEY):
+            await refresh_list(self.bot)
+
     @grocery.command(name="add", description="Add things, separated by commas")
     @app_commands.describe(items="Like: milk, 2 avocados, eggs x12")
     async def add(self, interaction: discord.Interaction, items: app_commands.Range[str, 1, 1000]):
-        await add_and_reply(interaction, items, ephemeral=False)
+        await add_and_reply(interaction, items, ephemeral=ui.on_board(interaction))
 
     @grocery.command(name="list", description="See what's on the list")
     async def list_(self, interaction: discord.Interaction):

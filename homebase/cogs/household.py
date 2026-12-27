@@ -19,10 +19,18 @@ log = logging.getLogger("homebase")
 CATEGORY = "🐾 Wilson's House"
 # internal key -> (name, topic), used only when the channel is first made so renames stick
 LOOKS = {
-    "dashboard": ("🐾・wilsons-spot", "Today at a glance, with Wilson. Tap the buttons."),
+    "guide": ("📖・start-here", "How everything works, and the house rules."),
+    "dashboard": ("✅・today", "Do things here. Tap what you did: chores, dinner, workouts, bills and Wilson."),
     "calendar": ("📅・calendar", "What's coming up. Tap to add something."),
+    "rewards": ("🎁・rewards", "Spend your points here."),
+    "home": ("💬・chat", "Talk here. Wilson also posts what got done."),
+    "groceries": ("🛒・groceries", "The shopping list. Tap to add something or tick it off."),
+    "photos": ("📸・photos", "Our pictures. Tap to add one."),
+}
+OLD_LOOKS = {  # what a room was called and said before, so that only words we wrote are replaced
+    "dashboard": ("🐾・wilsons-spot", "Today at a glance, with Wilson. Tap the buttons."),
     "home": ("🏡・living-room", "What's happening at home. Chat away."),
-    "groceries": ("🛒・groceries", "The shopping list. Tap things as they go in the cart."),
+    "groceries": ("🛒・groceries", "Tap things as they go in the cart."),
     "photos": ("📸・photo-wall", "Our pictures."),
 }
 NEEDS = ("view_channel", "send_messages", "manage_channels", "manage_roles")
@@ -71,14 +79,26 @@ async def _make_channel(bot: HomebaseBot, guild: discord.Guild, name: str, categ
         channel = (discord.utils.get(guild.text_channels, name=title, category=category)
                    or await guild.create_text_channel(title, topic=topic, category=category, overwrites=overwrites))
     db.set_setting(bot.conn, f"channel:{name}", channel.id)
-    board = bot.home_channel("dashboard")
-    if name == "calendar" and bot.home_channel("home") and board and board.category_id == channel.category_id:
-        await channel.move(after=board)  # made after the others it lands at the bottom, where nobody would find it
+    if name != "category":
+        await _put_in_place(bot, guild, name, channel)
     return channel
 
 
+async def _put_in_place(bot: HomebaseBot, guild: discord.Guild, name: str, channel: discord.TextChannel) -> None:
+    """Move a room that was made after the others up from the bottom, where nobody would find it."""
+    spot = CHANNELS.index(name)
+    above, below = ([room for other in names if (room := bot.home_channel(other)) and room.category_id == channel.category_id]
+                    for names in (CHANNELS[:spot], CHANNELS[spot + 1:]))
+    if not below:
+        return
+    for fresh in await guild.fetch_channels():  # Discord may not have told us yet about a room we moved just now
+        if known := guild.get_channel(fresh.id):
+            known.position = fresh.position
+    await channel.move(**({"after": above[-1]} if above else {"before": below[0]}))
+
+
 async def add_new_rooms(bot: HomebaseBot) -> None:
-    """Give a house that is already set up the rooms an update brought. One that was deleted stays away until /setup. Never raises."""
+    """Give a house that is already set up the rooms, names and descriptions an update brought. A room that was deleted stays away until /setup. Never raises."""
     async with bot.get_cog("Household").lock:
         guild, stored = bot.get_guild(bot.cfg.guild_id), db.get_setting(bot.conn, "channel:category")
         category = guild.get_channel(int(stored)) if guild and stored else None
@@ -89,8 +109,12 @@ async def add_new_rooms(bot: HomebaseBot) -> None:
                 if db.get_setting(bot.conn, f"channel:{name}") is None:
                     await _make_channel(bot, guild, name, category)
                     bot.refresh_dashboard()
+                elif (room := bot.home_channel(name)) and name in OLD_LOOKS:
+                    pairs = zip(("name", "topic"), (room.name, room.topic), OLD_LOOKS[name], LOOKS[name])
+                    if new := {field: look for field, now, old, look in pairs if now == old != look}:
+                        await room.edit(**new)
         except discord.HTTPException:
-            log.warning("could not make a new room; run /setup", exc_info=True)
+            log.warning("could not bring the rooms up to date; run /setup", exc_info=True)
 
 
 async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool) -> dict:
@@ -126,7 +150,7 @@ async def welcome(bot: HomebaseBot, channel: discord.TextChannel) -> None:
     text = ("**Welcome home!** 🐾\n"
             "Tap **➕ Add** to put in a chore, dinner, shopping, an event, a bill or a project task.\n"
             f"Tick things off in {bot.where('dashboard')} to earn points.\n"
-            "The more you two get done, the livelier Wilson gets. **❓ Help** shows the rest.")
+            f"The more you two get done, the livelier Wilson gets. {bot.where('guide')} and **❓ Help** show the rest.")
     try:
         if old := db.get_setting(bot.conn, "welcome:message"):
             try:
@@ -161,7 +185,7 @@ async def join_house(interaction: discord.Interaction, person: discord.abc.User)
         log.warning("could not update channel access: %s", error)
         note = "\nI couldn't update channel access. Run /setup to fix that."
     bot.refresh_dashboard()
-    look = f" Say hi to Wilson in {bot.where('home')}." if bot.home_channel("home") else ""
+    look = f" {bot.where('guide')} shows you around." if bot.home_channel("guide") else ""
     await ui.tell_both(interaction, f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}", picture="wag")
 
 

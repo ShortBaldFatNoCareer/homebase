@@ -15,10 +15,9 @@ from .bills import PaidButton
 from .chores import DoneButton, PickButton
 from .fitness import LogWorkoutButton
 from .meals import CookedButton
-from .more import MoreButton
+from .more import ChangeChoreButton, MoreButton, UndoLastButton
 from .photos import wilson_url
 from .quick import AddButton, PlanDinnerButton
-from .store import OpenStoreButton
 from .wilson import WilsonButton, dream_page, wilson_file
 
 log = logging.getLogger("homebase")
@@ -91,7 +90,7 @@ def _chore_rows(conn, due: list[dict]) -> list[discord.ui.Item]:
     buttons = []
     for chore in due[:MAX_DONE_BUTTONS]:
         who = f" · {db.member_name(conn, chore['assignee'])}" if chore["assignee"] else ""
-        buttons.append(DoneButton(chore["id"], chore["rev"], f"{chore['name']} · {chore['points']}{who}"))
+        buttons.append(DoneButton(chore["id"], chore["rev"], f"{chore['name']} · {chore['points']} pts{who}"))
     if len(due) > 1:  # with one, there is nothing to decide
         buttons.append(PickButton())
     rows = [ActionRow(*buttons[i:i + 5]) for i in range(0, len(buttons), 5)]
@@ -136,8 +135,9 @@ def _today(bot, today: date) -> list[discord.ui.Item]:
     return [Separator(), TextDisplay("**Today**"), *out, TextDisplay("\n".join(rows))]
 
 
-def _together(conn, today: date) -> list[discord.ui.Item]:
+def _together(bot, today: date) -> list[discord.ui.Item]:
     """What belongs to both of you, then a small line each."""
+    conn = bot.conn
     out, week, goal, waiting = [], recap.week(conn, today), store.active_goal(conn), store.pending(conn)
     if week["target"] is not None:
         out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']}{' 🎉' if week['met'] else ''}")
@@ -148,7 +148,8 @@ def _together(conn, today: date) -> list[discord.ui.Item]:
     if waiting:
         more = f" and {len(waiting) - 3} more" if len(waiting) > 3 else ""
         out.append(f"🎁 Waiting to happen: {ui.clip(esc(', '.join(r['name'] for r in waiting[:3])), 300)}{more}")
-    out += _points_lines(conn, today)
+    if lines := _points_lines(conn, today):
+        out += [*lines, f"-# Spend points in {bot.where('rewards')}"]
     return [Separator(), TextDisplay("\n".join(["**Together**", *out]))] if out else []
 
 
@@ -162,8 +163,8 @@ def dashboard_view(bot, today: date) -> discord.ui.LayoutView:
         TextDisplay(_head(conn, today, due)),
         *([Separator(), *rows] if rows else []),
         *_today(bot, today),
-        *_together(conn, today),
-        ActionRow(WilsonButton(), AddButton(), LogWorkoutButton(), OpenStoreButton(), MoreButton()),
+        *_together(bot, today),
+        ActionRow(WilsonButton(), AddButton(), LogWorkoutButton(), UndoLastButton(), MoreButton()),
         accent_color=ui.COLOR))
 
 
@@ -308,4 +309,4 @@ class Dashboard(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Dashboard(bot))
-    bot.add_dynamic_items(MoreButton)
+    bot.add_dynamic_items(ChangeChoreButton, MoreButton, UndoLastButton)
