@@ -82,4 +82,4 @@ with a backup (delete `homebase.db-wal` and `homebase.db-shm` if present) and st
 ## Development
 
 `pip install -r requirements-dev.txt && python -m pytest`. Rules live in `homebase/core`, Discord code in `homebase/cogs`,
-the design and the reasons behind it in `docs/SPEC.md`.
+the design and the reasons behind it in `docs/SPEC.md`, and what the server should feel like in `docs/SERVER_PLAN.md`.
