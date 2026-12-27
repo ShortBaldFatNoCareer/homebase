@@ -25,10 +25,15 @@ BANDANAS = {
 SEASONS = "seasons"  # the wardrobe choice that follows the calendar
 OUTFITS = {
     **{code: (name, 0) for code, name in BANDANAS.items()},
+    "flowers": ("Flower crown", 100),
     "bowtie": ("Bow tie", 120),
+    "beanie": ("Beanie", 150),
     "sweater": ("Cosy sweater", 200),
     "party": ("Party hat", 250),
     "shades": ("Sunglasses", 300),
+    "cowboy": ("Cowboy hat", 350),
+    "pirate": ("Pirate hat", 400),
+    "wizard": ("Wizard hat", 500),
     "crown": ("Crown", 600),
 }
 ASSETS = Path(__file__).resolve().parent.parent / "assets" / "wilson"
@@ -280,5 +285,5 @@ def bandana_for(day: date) -> str:
     return ("winter", "spring", "summer", "fall")[day.month % 12 // 3]
 
 
-def picture(mood_key: str, outfit: str | None) -> Path:
-    return ASSETS / f"{mood_key}_{outfit or 'plain'}.png"
+def picture(mood_key: str, outfit: str | None, *, banner: bool = False) -> Path:
+    return ASSETS / f"{'banner_' if banner else ''}{mood_key}_{outfit or 'plain'}.png"

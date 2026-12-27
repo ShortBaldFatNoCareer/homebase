@@ -12,6 +12,7 @@ from ..core import db, meals
 from ..core.errors import UserError
 from .chores import tell
 from .groceries import changed as groceries_changed
+from .notes import thanks_buttons
 from .wilson import cheer
 
 Slot = app_commands.Choice[str] | None
@@ -48,7 +49,7 @@ async def cooked(interaction: discord.Interaction, meal_id: int) -> None:
     bot.refresh_dashboard()
     earned = f" +{done['points']} points" if done["points"] else ""
     await tell(interaction, f"🍳 {esc(db.member_name(bot.conn, interaction.user.id))} cooked {esc(done['title'])}.{earned}{cheer('meal', meal_id)}",
-               ui.persistent(UncookButton(meal_id, done["rev"])))
+               ui.persistent(*thanks_buttons(bot, interaction.user.id), UncookButton(meal_id, done["rev"])))
     await announce(bot, interaction.user.id)
 
 

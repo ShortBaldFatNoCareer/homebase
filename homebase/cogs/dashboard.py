@@ -9,17 +9,17 @@ from discord.ext import commands
 from discord.ui import ActionRow, Container, MediaGallery, Section, Separator, TextDisplay
 
 from .. import charts, ui
-from ..core import away, backup, bills, care, chores, db, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
+from ..core import away, backup, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
 from . import household
 from .bills import PaidButton
-from .chores import DoneButton
+from .chores import DoneButton, PickButton
 from .fitness import LogWorkoutButton
 from .meals import CookedButton
 from .more import MoreButton
 from .photos import wilson_url
 from .quick import AddButton, PlanDinnerButton
 from .store import OpenStoreButton
-from .wilson import WilsonButton, wilson_file
+from .wilson import WilsonButton, dream_page, wilson_file
 
 log = logging.getLogger("homebase")
 esc = discord.utils.escape_markdown
@@ -93,7 +93,8 @@ def _chore_rows(conn, due: list[dict]) -> list[discord.ui.Item]:
     for chore in due[:MAX_DONE_BUTTONS]:
         who = f" · {db.member_name(conn, chore['assignee'])}" if chore["assignee"] else ""
         buttons.append(DoneButton(chore["id"], chore["rev"], f"{chore['name']} · {chore['points']}{who}"))
-    # room for one more button here, like "Pick for me"
+    if buttons:
+        buttons.append(PickButton())
     rows = [ActionRow(*buttons[i:i + 5]) for i in range(0, len(buttons), 5)]
     if len(due) > MAX_DONE_BUTTONS:
         rows.append(TextDisplay(f"-# and {len(due) - MAX_DONE_BUTTONS} more in ☰ More > All chores"))
@@ -132,7 +133,8 @@ def _together(conn, today: date) -> list[discord.ui.Item]:
     out, week, goal, waiting = [], recap.week(conn, today), store.active_goal(conn), store.pending(conn)
     if week["target"] is not None:
         out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']} pts{' 🎉' if week['met'] else ''}")
-    # one more line fits here, like tonight's dream
+    if dream := dreams.line(conn, today):
+        out.append(dream)
     if goal:
         out.append(f"🎯 {ui.clip(esc(goal['name']), 160)} {bar(goal['total'], goal['target'])} {goal['total']} of {goal['target']} pts")
     if waiting:
@@ -206,12 +208,12 @@ class Dashboard(commands.Cog):
             if usable:
                 try:
                     await channel.get_partial_message(int(current)).edit(
-                        view=view, attachments=[wilson_file(bot)], allowed_mentions=discord.AllowedMentions.none())
+                        view=view, attachments=[wilson_file(bot, banner=True)], allowed_mentions=discord.AllowedMentions.none())
                 except discord.NotFound:
                     usable = False
             if not usable:
                 # the nonce makes Discord hand back the same message if we stop before its id is stored and post again
-                message = await channel.send(view=view, file=wilson_file(bot), silent=True, nonce=f"dash{current}")
+                message = await channel.send(view=view, file=wilson_file(bot, banner=True), silent=True, nonce=f"dash{current}")
                 with db.tx(conn):
                     db.set_setting(conn, "dashboard:message", message.id)
                     db.set_setting(conn, "dashboard:format", FORMAT)
@@ -242,6 +244,7 @@ class Dashboard(commands.Cog):
         bot = self.bot
         today = bot.today()
         _reconcile(bot.conn, today)
+        dreams.settle(bot.conn, today - timedelta(days=1))
         expired = store.expire(bot.conn, bot.now())
         if expired:
             rows = [f"• {r['name']}: {r['cost']} pts back to {db.member_name(bot.conn, r['buyer'])}" for r in expired]
@@ -255,26 +258,33 @@ class Dashboard(commands.Cog):
         if not members:
             return
         _reconcile(bot.conn, today)
+        dreams.settle(bot.conn, today - timedelta(days=1))  # in case the 3 AM job was missed
         ping = [m["user_id"] for m in members if not away.is_away(bot.conn, m["user_id"], today)]
         embed, held = digest_embed(bot.conn, today), []
+        embeds, files = [embed], []
+        if dream := dreams.untold(bot.conn):
+            page, postcard = dream_page(bot.conn, dream)
+            embeds.append(page)
+            files.append(postcard)
         for note in notes.due(bot.conn, today):
             name = ui.clip(f"💌 Wilson carried a note from {db.member_name(bot.conn, note['sender'])}", 256)
             value = ui.clip(discord.utils.escape_markdown(note["text"]), 1024)
-            if len(embed) + len(name) + len(value) > 6000 or len(embed.fields) >= 25:
+            if sum(map(len, embeds)) + len(name) + len(value) > 6000 or len(embed.fields) >= 25:
                 break  # the rest go out tomorrow
             embed.insert_field_at(len(held), name=name, value=value, inline=False)
             held.append(note["id"])
         if url := await wilson_url(bot):
             embed.set_thumbnail(url=None)
             embed.set_image(url=url)
-            picture = {}
         else:
-            picture = {"file": wilson_file(bot)}
-        sent = await bot.post("home", ping=ping, embed=embed, **picture)
+            files.append(wilson_file(bot))
+        sent = await bot.post("home", ping=ping, embeds=embeds, files=files)
         if sent is None and bot.home_channel("home"):
             raise RuntimeError("the digest was not posted")  # the job runner retries
         if sent is not None:
             notes.mark_delivered(bot.conn, held)
+            if dream:
+                dreams.mark_told(bot.conn, dream["day"])
         bot.refresh_dashboard()
 
     async def recap_message(self, day: date, final: bool) -> tuple[discord.Embed, list[discord.File]]:

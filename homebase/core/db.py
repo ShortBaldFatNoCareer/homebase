@@ -94,7 +94,12 @@ ALTER TABLE photos ADD COLUMN wilson INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE events ADD COLUMN countdown INTEGER NOT NULL DEFAULT 0
 """
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA]  # append new scripts; never edit a released one
+DREAMS_SCHEMA = """
+CREATE TABLE dreams (day TEXT PRIMARY KEY, place TEXT NOT NULL, find INTEGER NOT NULL, shown INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE thanks (message_id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, local_date TEXT NOT NULL)
+"""
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:
