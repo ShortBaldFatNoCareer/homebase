@@ -14,7 +14,8 @@ GUIDE = (
 
     "**I want to…**\n"
     "✅ finish a chore: tap it in {dashboard}\n"
-    "🍽️ plan dinner, log a workout or pay a bill: {dashboard}\n"
+    "🍽️ plan dinner or log a workout: {dashboard}\n"
+    "🧾 pay a bill: it shows up in {dashboard} on the day it's due\n"
     "🐾 say Wilson was fed or walked: tap **🐶 Wilson** in {dashboard}\n"
     "↩️ take back a chore, dinner or workout tapped by mistake: **↩️ Undo** in {dashboard}\n"
     "📅 see or add plans: {calendar}\n"
@@ -25,8 +26,8 @@ GUIDE = (
 
     "**Can't find it?** Two buttons in {dashboard} have the rest.\n"
     "**➕ Add** puts in something new: a chore, a bill, a project.\n"
-    "**☰ More** has all your chores and how to change them, projects, a note for Wilson to carry, saving up for something "
-    "together, and going away.",
+    "**☰ More** has all your chores and how to change them, projects, a note for Wilson to carry, a shared goal to "
+    "save points for, and time away.",
 
     "**How to spend your points**\n"
     "1. In {rewards}, tap **🎁 Get** next to what you want. It asks before it takes any points.\n"

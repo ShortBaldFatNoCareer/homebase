@@ -1,10 +1,14 @@
 """The groceries room: one living list, with a button per item."""
+import logging
+
 import discord
 from discord import app_commands
 from discord.ui import ActionRow, Container, TextDisplay
 
 from .. import ui
 from ..core import db, groceries
+
+log = logging.getLogger("homebase")
 
 PAGE_SIZE = 20
 PAGE_KEY = "groceries_page"
@@ -36,7 +40,10 @@ def list_view(conn) -> discord.ui.LayoutView:
 
 
 async def changed(bot) -> None:
-    await bot.get_cog("Groceries").refresh()
+    try:
+        await bot.get_cog("Groceries").refresh()
+    except discord.HTTPException:
+        log.exception("could not redraw the grocery list")  # the item is saved, and the next refresh tries again
     bot.refresh_dashboard()
 
 

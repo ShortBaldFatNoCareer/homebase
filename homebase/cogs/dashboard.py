@@ -140,7 +140,7 @@ def _together(bot, today: date) -> list[discord.ui.Item]:
     conn = bot.conn
     out, week, goal, waiting = [], recap.week(conn, today), store.active_goal(conn), store.pending(conn)
     if week["target"] is not None:
-        out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']}{' 🎉' if week['met'] else ''}")
+        out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']} pts{' 🎉' if week['met'] else ''}")
     if dream := dreams.line(conn, today):
         out.append(dream)
     if goal:
