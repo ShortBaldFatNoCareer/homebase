@@ -216,7 +216,7 @@ def workouts(title: str, today: int, rows: list[dict]) -> BytesIO:
         top = 128 + 350 * index
         card.box(EDGE - 20, top, WIDTH - 2 * EDGE + 40, 330, 36, CELL)
         wide = card.text(WIDTH - EDGE - 16, top + 60, f"{row['done']} of {_plural(row['target'], 'day')}", 38, SOFT, "rs")
-        card.text(EDGE + 16, top + 60, _fit(row["name"], 44, 920 - wide), 44)
+        card.text(EDGE + 16, top + 60, _fit(row["name"], 44, 920 - wide, f"Person {index + 1}"), 44)
         _week_dots(card, top + 142, row["days"], today)
         if drawable(row.get("next") or ""):
             card.text(EDGE + 16, top + 300, _fit(f"Next: {row['next']}", 36, 980), 36, SOFT)

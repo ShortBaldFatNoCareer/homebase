@@ -65,7 +65,8 @@ def test_names_no_font_can_draw_get_a_stand_in(written):
     cards.me("ゆき", 1, 0, 100, 0, NEXT, 0, [])
     cards.goal("🏖️", 5, 10)
     cards.bills("December", [("電気", 100)])
-    assert {"You", "Our goal", "Other"} <= set(written)
+    cards.workouts("This week", 0, [{"name": n, "days": NEXT, "done": 0, "target": 3} for n in ("ゆき", "🐶")])
+    assert {"You", "Our goal", "Other", "Person 1", "Person 2"} <= set(written)
 
 
 def test_the_longest_bill_bar_is_the_largest_amount(monkeypatch):
