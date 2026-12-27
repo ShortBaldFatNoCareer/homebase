@@ -1110,7 +1110,7 @@ def test_undo_my_last_names_it_first_and_takes_back_only_that(run):
         stale = copy.deepcopy(theirs)
         await fake.click(BEN, theirs, 3, values=[dishes["value"]])
         assert "Ben: ↩️ Undid Dishes." in theirs["content"] and points.balance(conn, ANN) == 5
-        await fake.click(ANN, board, "Dishes")
+        await fake.click(ANN, await redraw(bot, fake), "Dishes")
         again = await fake.click(BEN, stale, 3, values=[dishes["value"]])  # doesn't reach the one done since
         assert "already undone" in again.text and points.balance(conn, ANN) == 15
         await fake.command(ANN, "undo")
