@@ -33,6 +33,7 @@ class FakeGoogle:
         self.fail = {}  # method -> status, or a list of (status, reason) used up one by one
         self.lose_answer = False  # do what was asked, then drop the line
         self.stale = None  # a list from earlier, handed out instead of the current one
+        self.answers = {}  # what asking for one event says, for an ordinary day of a series
         self.page = 2
 
     async def start(self) -> Google:
@@ -113,12 +114,14 @@ class FakeGoogle:
         return web.json_response({"error": {"code": status, "errors": [{"reason": reason}]}}, status=status)
 
     async def do_get(self, request, event_id):
+        if event_id in self.answers:
+            return web.json_response(self.answers[event_id])
         if event_id:
             return web.json_response(self.events[event_id]) if event_id in self.events else self.error(404)
         found = self.visible() if self.stale is None else self.stale
         at = int(request.query.get("pageToken", 0))
         more = {"nextPageToken": str(at + self.page)} if at + self.page < len(found) else {}
-        return web.json_response({"items": found[at:at + self.page], **more})
+        return web.json_response({"kind": "calendar#events", "items": found[at:at + self.page], **more})
 
     async def do_post(self, request, _):
         body = await request.json()

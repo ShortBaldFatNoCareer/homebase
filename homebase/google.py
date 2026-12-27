@@ -11,7 +11,7 @@ import aiohttp
 import jwt
 
 SCOPE = "https://www.googleapis.com/auth/calendar.events"
-FIELDS = "nextPageToken,items(id,etag,updated,status,summary,location,visibility,start,end,recurrence,recurringEventId,originalStartTime)"
+FIELDS = "kind,nextPageToken,items(id,etag,updated,status,summary,location,visibility,start,end,recurrence,recurringEventId,originalStartTime)"
 SLOW_DOWN = {"rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded"}
 
 
@@ -49,6 +49,8 @@ class Google:
         items, page = [], {}
         while True:
             found = await self._call("GET", "", params={"maxResults": "2500", "eventTypes": "default", "fields": FIELDS, **page})
+            if "kind" not in found:  # never take a broken answer for an empty calendar
+                raise Unreachable("no list in the answer")
             items += found.get("items", [])
             if not found.get("nextPageToken"):
                 return items

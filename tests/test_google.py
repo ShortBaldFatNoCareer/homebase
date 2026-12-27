@@ -1,5 +1,7 @@
 """The calendar and a shared Google calendar, kept the same. Everything goes over HTTP to tests/fake_google.py."""
 import asyncio
+import itertools
+import random
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -67,8 +69,8 @@ def listed(conn, days=60):
 
 async def settle(fake, cog):
     """Sync, then check that nothing is left to do: another round only reads."""
-    await cog.sync()
-    await cog.sync()
+    for _ in range(3):
+        await cog.sync()
     fake.calls.clear()
     await cog.sync()
     assert set(fake.calls) == {"GET"} and not google.pending(cog.bot.conn, TODAY), fake.calls
@@ -403,3 +405,145 @@ def test_a_wrong_secret_never_stops_the_bot(conn):
     assert "one is missing" in asyncio.run(load("", CALENDAR))
     assert "can't read the key" in asyncio.run(load("oops", CALENDAR))
     assert asyncio.run(load("", "")) == ""  # disconnected again
+
+
+def test_our_own_words_coming_back_never_beat_a_newer_edit(conn, sync):
+    async def scenario(fake, cog, told):
+        event_id = add(conn, at="9am")
+        await settle(fake, cog)
+        events.edit(conn, event_id, TODAY, title="Vet")
+        fake.lose_answer = True
+        await cog.sync()
+        events.edit(conn, event_id, TODAY, title="Vet for Wilson")
+        await settle(fake, cog)
+        assert list(ours(conn)) == ["Vet for Wilson"] == list(fake.shows())
+
+        fake.lose_answer = True
+        add(conn, "Movie", at="8pm")
+        await cog.sync()
+        fake.change(fake.shows()["Movie"]["id"], summary="Movie night")
+        await settle(fake, cog)
+        assert sorted(ours(conn)) == ["Movie night", "Vet for Wilson"]
+
+    sync(scenario)
+
+
+def test_twins_share_a_place_and_a_series_is_no_twin_of_one_evening(conn, sync):
+    async def scenario(fake, cog, told):
+        for title, more in (("Yoga", {"rule": "weekly:wed"}), ("Dinner", {}), ("Show", {"location": "Hall"})):
+            add(conn, title, at="6pm", **more)
+        for title, place in (("Yoga", ""), ("Dinner", "Luigi's"), ("Show", "")):
+            fake.add(title, timed("2027-01-13", "18:00"), location=place)
+        await settle(fake, cog)
+        assert sorted((row["title"], row["rule"], row["location"]) for row in events.active(conn)) == [
+            ("Dinner", "once", "Luigi's"), ("Show", "once", "Hall"), ("Yoga", "once", ""), ("Yoga", "weekly:wed", "")]
+        assert fake.shows()["Show"]["location"] == "Hall" and len(fake.visible()) == 4
+
+    sync(scenario)
+
+
+def test_a_list_that_lags_brings_nothing_back_and_takes_nothing_away(conn, sync):
+    async def scenario(fake, cog, told):
+        event_id = add(conn, at="9am")
+        yoga = fake.add("Yoga", timed("2027-01-14", "18:00"), recurrence=["RRULE:FREQ=WEEKLY"])
+        moved = fake.one_day(yoga, timed("2027-01-21", "18:00")["start"], **timed("2027-01-22", "18:00"))
+        await settle(fake, cog)
+        kept = {row["id"] for row in events.active(conn)} - {event_id}
+        events.remove(conn, event_id)
+        fake.stale = [item for item in fake.visible() if item["id"] == yoga]
+        await cog.sync()
+        fake.stale = None
+        await settle(fake, cog)
+        assert {row["id"] for row in events.active(conn)} == kept and len(kept) == 2 and not told
+
+        del fake.events[moved]  # the day fell back to its series, and asking for it answers with an ordinary one
+        plain = {k: v for k, v in fake.events[yoga].items() if k != "recurrence"}
+        fake.answers[moved] = plain | {"id": moved, "recurringEventId": yoga, **timed("2027-01-21", "18:00")}
+        await settle(fake, cog)
+        assert [row["skips"] for row in events.active(conn)] == [""]
+
+    sync(scenario)
+
+
+def test_series_from_elsewhere_and_with_an_end(conn, sync):
+    async def scenario(fake, cog, told):
+        call = fake.add("Call", timed("2027-03-03", "13:00", zone="Europe/London", offset="+00:00"), recurrence=["RRULE:FREQ=WEEKLY;BYDAY=WE"])
+        fake.one_day(call, {"dateTime": "2027-03-17T09:00:00-04:00", "timeZone": "Europe/London"}, status="cancelled")
+        fake.one_day(call, {"dateTime": "2027-03-10T08:00:00-05:00", "timeZone": "Europe/London"}, colorId="3",
+                     end={"dateTime": "2027-03-10T09:00:00-05:00"})  # only another colour
+        fake.add("Class", timed("2027-01-19", "18:00"), recurrence=["RRULE:FREQ=WEEKLY;UNTIL=20270302T045959Z;BYDAY=TU"])
+        await settle(fake, cog)
+        assert ours(conn)["Call"]["skips"] == "2027-03-17" and len(events.active(conn)) == 2
+        events.edit(conn, ours(conn)["Class"]["id"], TODAY, at="")
+        await settle(fake, cog)
+        assert fake.shows()["Class"]["recurrence"] == ["RRULE:FREQ=WEEKLY;UNTIL=20270301;BYDAY=TU"]
+
+        request = cog.client._request
+
+        async def garbled(method, url, **kwargs):
+            return 200, {}
+
+        cog.client._request = garbled
+        await cog.sync()
+        cog.client._request = request
+        assert len(ours(conn)) == 2
+
+    sync(scenario)
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_whatever_both_sides_do_they_end_up_the_same(conn, sync, seed):
+    """Random edits on both sides, also in the middle of a round, while Google fails and loses answers."""
+    async def scenario(fake, cog, told):
+        pick, send = random.Random(seed), cog._send
+        names, removed = itertools.count(), set()
+
+        def here():
+            title, rows = f"L{next(names)}", events.active(conn)
+            what = pick.choice(["add", "title", "location", "at", "day", "remove"])
+            if what == "add" or not rows:
+                return add(conn, title, TODAY + timedelta(days=pick.randint(1, 20)), at=pick.choice(["", "9am"]), rule=pick.choice(["once", "weekly:mon"]))
+            row = pick.choice(rows)
+            if what == "remove":
+                removed.add(row["id"])
+                return events.remove(conn, row["id"])
+            day = recur.on_or_after(row["rule"], TODAY + timedelta(days=pick.randint(1, 20)))
+            events.edit(conn, row["id"], TODAY, **{what: {"title": title, "location": title, "at": pick.choice(["", "8pm"]), "day": day}[what]})
+
+        def there():
+            title, live = f"G{next(names)}", list(fake.shows().values())
+            when = timed((TODAY + timedelta(days=pick.randint(1, 20))).isoformat(), f"{pick.randint(8, 20):02d}:00")
+            what = pick.choice(["add", "summary", "location", "when", "remove"])
+            if what == "add" or not live:
+                return fake.add(title, when)
+            event_id = pick.choice(live)["id"]
+            if what == "remove":
+                removed.update(row[0] for row in conn.execute("SELECT event_id FROM google_events WHERE google_id=?", (event_id,)))
+                return fake.remove(event_id)
+            fake.change(event_id, **(when if what == "when" else {what: title}))
+
+        async def meanwhile(push):
+            for _ in range(pick.randint(0, 1)):
+                pick.choice([here, there])()
+            answer = await send(push)
+            for _ in range(pick.randint(0, 1)):
+                here()
+            return answer
+
+        cog._send = meanwhile
+        for _ in range(15):
+            for _ in range(pick.randint(0, 2)):
+                pick.choice([here, there])()
+            fake.fail = {pick.choice(["GET", "POST", "PATCH", "DELETE"]): [(500, "x")]} if pick.random() < 0.2 else {}
+            fake.lose_answer = pick.random() < 0.2
+            await cog.sync()
+        cog._send, fake.fail, fake.lose_answer = send, {}, False
+        for _ in range(3):
+            await settle(fake, cog)
+        said = [sorted((google.content(row) for row in events.active(conn)), key=str),
+                sorted((google.read(item, TZ).content for item in fake.shows().values()), key=str)]
+        assert said[0] == said[1]
+        lost = {row[0] for row in conn.execute("SELECT id FROM events WHERE active=0")} - removed
+        assert not lost
+
+    sync(scenario)

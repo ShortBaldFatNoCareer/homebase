@@ -29,10 +29,12 @@ each side said when they last agreed. The side that differs from its own last wo
 | Bot stopped in the middle | The next round picks up. The id for Google is chosen and stored before sending, so nothing is added twice |
 | Another calendar is connected | Starts over and joins the two. Nothing is removed |
 
-The first round joins both calendars quietly. An event with the same title, day and time on both sides becomes one. Past events aren't copied.
+The first round joins both calendars quietly. An event with the same title, day, time and repeat on both sides becomes one. Past events aren't copied.
 
 Google can say more than our own schedules, so events learned to last for days, to skip a date, and to repeat in the calendar standard's own words (`rrule:`).
 One occurrence that was moved in Google is an event of its own here.
+
+A series made in another time zone keeps the clock time of its first day here, so it can be an hour off in the weeks when only one of the two has changed its clocks.
 
 ## What it leaves out
 

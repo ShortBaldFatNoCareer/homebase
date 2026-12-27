@@ -117,7 +117,7 @@ class GoogleSync(commands.Cog, name="Google"):
         self.news += news
         if self.news and not news:
             told, self.news = self.news, []
-            await self.bot.post("home", "**From Google Calendar**\n" + ui.lines([discord.utils.escape_markdown(line) for line in told], 1900, most=15))
+            await self.bot.post("home", "**From Google Calendar**\n" + ui.lines([discord.utils.escape_markdown(line) for line in told], 1300, most=15))
 
     def _note(self, text: str) -> None:
         """The small line in the calendar room."""

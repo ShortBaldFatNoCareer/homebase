@@ -35,6 +35,7 @@ class Push:
     body: dict | None = None
     ours: dict | None = None  # what we will have said once this is through
     etag: str = ""
+    last: bool = False  # a delete that nothing has to be checked for afterwards
 
 
 @dataclass
@@ -61,8 +62,8 @@ def columns(said: dict) -> dict:
     return out
 
 
-def body(said: dict, tz: tzinfo, was_rule: str | None = None) -> dict:
-    """What to send Google for these fields. The nulls clear what a change between all day and a time leaves behind."""
+def body(said: dict, tz: tzinfo, was: list | None = None) -> dict:
+    """What to send Google for these fields, where `was` is Google's own "when". The nulls clear what a change between all day and a time leaves behind."""
     out = {google: said[ours] for ours, google in (("title", "summary"), ("location", "location")) if ours in said}
     if "when" in said:
         row = {"skips": "", "minutes": 60, **columns(said)}
@@ -70,7 +71,7 @@ def body(said: dict, tz: tzinfo, was_rule: str | None = None) -> dict:
         for name, moment in zip(("start", "end"), moments):
             out[name] = ({"dateTime": moment.isoformat(), "timeZone": str(tz), "date": None} if row["time"] else
                          {"date": moment.date().isoformat(), "dateTime": None, "timeZone": None})
-        if row["rule"] != was_rule:
+        if was is None or row["rule"] != was[3] or bool(row["time"]) != bool(was[1]):  # an end date is written differently for all day
             out["recurrence"] = events.recurrence(row, tz) or None
     return out
 
@@ -81,6 +82,14 @@ def _local(moment: dict, tz: tzinfo) -> tuple[date, str | None]:
         return date.fromisoformat(moment["date"]), None
     at = datetime.fromisoformat(moment["dateTime"]).astimezone(tz)
     return at.date(), f"{at:%H:%M}"
+
+
+def _same_clock(moment: dict, start: dict) -> bool:
+    """Whether an occurrence is at the time its series starts at, on the clock of the series. If not, it's left over from before the series moved."""
+    if "date" in moment or "date" in start:
+        return "date" in moment and "date" in start
+    zone = ZoneInfo(start["timeZone"]) if start.get("timeZone") else None
+    return len({datetime.fromisoformat(m["dateTime"]).astimezone(zone).time() for m in (moment, start)}) == 1
 
 
 def _repeat(item: dict, day: date, at: str | None, tz: tzinfo) -> tuple[str, set[str]]:
@@ -108,13 +117,12 @@ def _repeat(item: dict, day: date, at: str | None, tz: tzinfo) -> tuple[str, set
         head, _, values = line.partition(":")
         named = re.search(r"TZID=([^;:]+)", head)
         for value in values.split(","):
-            left_out, clock = datetime.strptime(value[:8], "%Y%m%d").date(), None
+            moment = {"date": datetime.strptime(value[:8], "%Y%m%d").date().isoformat()}
             if "T" in value:
                 source = timezone.utc if value.endswith("Z") else ZoneInfo(named[1]) if named else tz
-                moment = datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S").replace(tzinfo=source)
-                left_out, clock = _local({"dateTime": moment.isoformat()}, tz)
-            if clock == at:
-                skips.add(left_out.isoformat())
+                moment = {"dateTime": datetime.strptime(value.rstrip("Z"), "%Y%m%dT%H%M%S").replace(tzinfo=source).isoformat()}
+            if _same_clock(moment, item["start"]):
+                skips.add(_local(moment, tz)[0].isoformat())
     return recur.from_rrule(re.sub(r"UNTIL=([0-9TZ]+)", last_day, rules[0]), day), skips
 
 
@@ -138,12 +146,17 @@ def read(item: dict, tz: tzinfo) -> Item:
 def snapshot(items: list[dict], tz: tzinfo) -> dict[str, Item]:
     """Everything on the calendar by id. One occurrence that was moved or cancelled is left out of its series, and a moved one is an event of its own."""
     found = {item["id"]: read(item, tz) for item in items if item.get("status") != "cancelled"}
+    starts = {item["id"]: item["start"] for item in items if item["id"] in found}
     for item in items:
-        series = found.get(item.get("recurringEventId"))
-        if series and series.content and "originalStartTime" in item:
-            day, at = _local(item["originalStartTime"], tz)
-            if at == series.content["when"][1]:  # otherwise it's left over from before the series moved
-                found[series.id] = replace(series, skips=series.skips | {day.isoformat()})
+        series, one = found.get(item.get("recurringEventId")), found.get(item["id"])
+        if not series or not series.content or "originalStartTime" not in item:
+            continue
+        day = _local(item["originalStartTime"], tz)[0].isoformat()
+        usual = {**series.content, "when": [day, *series.content["when"][1:3], "once"]}
+        if one and one.content == usual:  # only its colour or a guest's answer is different
+            del found[one.id]
+        elif _same_clock(item["originalStartTime"], starts[series.id]):
+            found[series.id] = replace(series, skips=series.skips | {day})
     return found
 
 
@@ -187,10 +200,12 @@ def compare(conn, calendar: str, found: dict[str, Item], today: date, tz: tzinfo
 def _take_in(conn, out: Round, item: Item, new_here: list, today: date, tz: tzinfo) -> None:
     """An event we haven't seen. One that both sides already have is tied together, and the past stays in Google."""
     said = item.content
-    twin = next((r for r in new_here if (r["title"].casefold(), r["date"], r["time"]) == (said["title"].casefold(), *said["when"][:2])), None)
+    twin = next((r for r in new_here if (r["title"].casefold(), r["date"], r["time"], r["rule"])
+                 == (said["title"].casefold(), *said["when"][:2], said["when"][3])), None)
     if twin:
         new_here.remove(twin)
-        _link(conn, twin["id"], replace(item, content={**said, "when": content(twin)["when"]}), content(twin))
+        agreed = {**content(twin), "title": said["title"], **({} if said["location"] else {"location": ""})}  # as if only then a place was added
+        _link(conn, twin["id"], replace(item, content=agreed), {**agreed, "title": twin["title"]})
         _merge(conn, out, next(link for link in _links(conn) if link["event_id"] == twin["id"]), item, today, tz)
         return
     row = {"minutes": 60, **columns(said), "skips": _text(item.skips)}
@@ -206,22 +221,23 @@ def _take_in(conn, out: Round, item: Item, new_here: list, today: date, tz: tzin
 def _compare_one(conn, out: Round, link, item: Item | None, today: date, tz: tzinfo) -> None:
     event_id = link["event_id"]
     if not link["active"]:
-        if item:
-            out.pushes.append(Push("delete", event_id, link["google_id"]))
-        else:
-            _unlink(conn, event_id)
+        out.pushes.append(Push("delete", event_id, link["google_id"], last=item is None))  # even if the list doesn't have it, or not yet
     elif item is None and link["theirs"] is None:  # it never got there
         _insert(conn, out, link, tz)
-    elif item is None and not link["instance"]:  # Google's list can lag behind, so ask before believing it
+    elif item is None:  # Google's list can lag behind, so ask before believing it
         out.pushes.append(Push("check", event_id, link["google_id"]))
-    elif item is None or item.content is None:
+    elif item.content is None:
         _gone(conn, out, link, today)
     elif item.updated >= link["updated"]:  # an older one is a list from before our last change
         _merge(conn, out, link, item, today, tz)
 
 
 def _merge(conn, out: Round, link, item: Item, today: date, tz: tzinfo) -> None:
-    event_id, now, ours, theirs = link["event_id"], content(link), json.loads(link["ours"]), json.loads(link["theirs"] or "null") or item.content
+    event_id, now, ours = link["event_id"], content(link), json.loads(link["ours"])
+    theirs, sent = json.loads(link["theirs"] or link["ours"]), json.loads(link["sent"] or "{}")
+    for field in FIELDS:
+        if field in sent and item.content[field] == sent[field]:  # our own words, back from a send whose answer got lost
+            ours[field] = theirs[field] = sent[field]
     from_google = {f: item.content[f] for f in FIELDS if item.content[f] != theirs[f]}
     from_here = {f: now[f] for f in FIELDS if now[f] != ours[f] and f not in from_google}
     new = {**dict(link), **columns(from_google)}
@@ -236,7 +252,8 @@ def _merge(conn, out: Round, link, item: Item, today: date, tz: tzinfo) -> None:
     _link(conn, event_id, item, {**ours, **from_google})
     if not from_here:
         return
-    out.pushes.append(Push("patch", event_id, item.id, body(from_here, tz, item.content["when"][3]), {**ours, **from_google, **from_here}, item.etag))
+    out.pushes.append(Push("patch", event_id, item.id, body(from_here, tz, item.content["when"]), {**ours, **from_google, **from_here}, item.etag))
+    conn.execute("UPDATE google_events SET sent=? WHERE event_id=?", (json.dumps(from_here), event_id))
 
 
 def _insert(conn, out: Round, row, tz: tzinfo) -> None:
@@ -258,10 +275,16 @@ def done(conn, push: Push, item: Item | None, today: date) -> Round:
     out = Round([], [], [], False)
     with db.tx(conn):
         link = next((row for row in _links(conn) if row["google_id"] == push.google_id), None)
-        if link is None or push.kind == "delete":  # a delete is finished once the list agrees
+        if link is None:
             return out
-        if item is None:
+        if push.kind == "delete":
+            if push.last:
+                _unlink(conn, push.event_id)
+        elif item is None:
             if link["active"]:
+                _gone(conn, out, link, today)
+        elif push.kind == "check":  # a changed day that fell back to its series still answers, as one of the series
+            if link["instance"] and item.content != json.loads(link["theirs"]):
                 _gone(conn, out, link, today)
         elif push.ours:
             _link(conn, push.event_id, item, push.ours)
