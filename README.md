@@ -10,7 +10,7 @@ in one server, with points, levels, streaks, a reward store and graphs. Wilson t
 **1. Create the bot**
 1. Go to https://discord.com/developers/applications and press **New Application**.
 2. **Installation**: set the install link to **None** and save. **Bot**: turn **Public Bot** off. Name it Wilson and use `docs/wilson_avatar.png` as its picture.
-3. **Bot**: press **Reset Token** and copy it. Treat it like a password: it goes in `.env` and nowhere else.
+3. **Bot**: press **Reset Token** and copy it. Treat it like a password: it goes only in `.env` or in GitHub's secrets.
 4. **General Information**: copy the **Application ID**.
 
 **2. Invite it.** Put your Application ID in this link and open it:
