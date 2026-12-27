@@ -132,11 +132,11 @@ def _together(conn, today: date) -> list[discord.ui.Item]:
     """What belongs to both of you, then a small line each."""
     out, week, goal, waiting = [], recap.week(conn, today), store.active_goal(conn), store.pending(conn)
     if week["target"] is not None:
-        out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']} pts{' 🎉' if week['met'] else ''}")
+        out.append(f"🤝 This week {bar(week['toward'], week['target'])} {week['toward']} of {week['target']}{' 🎉' if week['met'] else ''}")
     if dream := dreams.line(conn, today):
         out.append(dream)
     if goal:
-        out.append(f"🎯 {ui.clip(esc(goal['name']), 160)} {bar(goal['total'], goal['target'])} {goal['total']} of {goal['target']} pts")
+        out.append(f"🎯 {ui.clip(esc(goal['name']), 160)} {bar(goal['total'], goal['target'])} {goal['total']} of {goal['target']}")
     if waiting:
         more = f" and {len(waiting) - 3} more" if len(waiting) > 3 else ""
         out.append(f"🎁 Waiting to happen: {ui.clip(esc(', '.join(r['name'] for r in waiting[:3])), 300)}{more}")
