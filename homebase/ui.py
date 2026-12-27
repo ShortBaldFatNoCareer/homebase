@@ -3,33 +3,34 @@ import asyncio
 import logging
 from collections.abc import Callable
 from datetime import date, timedelta
+from io import BytesIO
 from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
 
+from . import icons
 from .bot import BOARDS, report_error, say
 from .core import db
 from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COLOR = discord.Color(0x5B8DEF)
+COLOR = discord.Color(0xE76624)  # the orange of the cards
 FORMAT = "v2"  # the dashboard was an embed before this; a message can't change over, so the old one is replaced
 
 
 ASSETS = Path(__file__).parent / "assets"
 ART = {  # name -> (file, what it shows). For the moments that deserve one, so that they stay special.
     "allclear": ("scenes/allclear.png", "Wilson resting on a picnic blanket"),
-    "bills": ("scenes/bills.png", "Wilson with an envelope"),
+    "bills": ("rooms/bills.png", "Bills. Wilson at his desk"),
     "goal": ("scenes/goal.png", "Wilson on a hilltop with a paw print flag"),
-    "groceries": ("scenes/groceries.png", "Wilson with the shopping"),
-    "guide": ("scenes/quest.png", "Wilson with a map, ready to show you around"),
-    "photos": ("scenes/photo.png", "Wilson taking a picture"),
-    "rewards": ("scenes/reward.png", "Wilson popping out of a present"),
+    "groceries": ("rooms/groceries.png", "Groceries. Wilson with the shopping"),
+    "guide": ("rooms/start-here.png", "Start here. Wilson with a map, ready to show you around"),
+    "photos": ("rooms/photos.png", "Photos. Wilson taking a picture"),
+    "rewards": ("rooms/rewards.png", "Rewards. Wilson popping out of a present"),
     "night": ("scenes/night.png", "Wilson asleep under his blanket"),
-    "recap": ("scenes/recap.png", "Wilson showing a chart"),
     "welcome": ("scenes/welcome.png", "Wilson waving at the front door"),
     "celebrate": ("animated/celebrate.gif", "Wilson jumping for joy"),
     "pet": ("animated/pet.gif", "Wilson being petted"),
@@ -81,6 +82,7 @@ def persistent(*items: discord.ui.Item) -> discord.ui.View:
     view = discord.ui.View(timeout=None)
     for item in items[:25]:
         view.add_item(item)
+    icons.dress_view(view)
     view.stop()
     return view
 
@@ -93,11 +95,12 @@ def persistent_layout(*items: discord.ui.Item) -> discord.ui.LayoutView:
     view = discord.ui.LayoutView(timeout=None)
     for item in items:
         view.add_item(item)
+    icons.dress_view(view)
     view.stop()
     return view
 
 
-async def keep_message(bot, room: str, view: discord.ui.LayoutView, picture: Callable[[], discord.File], *, unchanged: bool = False) -> None:
+async def keep_message(bot, room: str, view: discord.ui.LayoutView, pictures: Callable[[], list[discord.File]], *, unchanged: bool = False) -> None:
     """Edit a room's one living message, or post and pin a new one if it is gone or still in the old format. One caller at a time.
 
     `unchanged` only checks that the message is still there.
@@ -111,13 +114,13 @@ async def keep_message(bot, room: str, view: discord.ui.LayoutView, picture: Cal
             if unchanged:
                 await message.fetch()
             else:
-                await message.edit(view=view, attachments=[picture()], allowed_mentions=discord.AllowedMentions.none())
+                await message.edit(view=view, attachments=pictures(), allowed_mentions=discord.AllowedMentions.none())
         except discord.NotFound:
             usable = False
     if not usable:
         # the nonce makes Discord hand back the same message if we stop before its id is stored and post again. Discord looks
         # for it in every room, so it has to say which one this is
-        message = await channel.send(view=view, file=picture(), silent=True, nonce=str(channel.id + int(current or 0)))
+        message = await channel.send(view=view, files=pictures(), silent=True, nonce=str(channel.id + int(current or 0)))
         with db.tx(conn):
             db.set_setting(conn, f"{room}:message", message.id)
             db.set_setting(conn, f"{room}:format", FORMAT)
@@ -146,7 +149,7 @@ async def _tidy(conn, channel: discord.TextChannel, room: str) -> None:
 
 
 class Board(commands.Cog):
-    """A room that is one living message under a picture that never changes. Subclasses say which room, and draw() it."""
+    """A room that is one living message under its header. Subclasses say which room, and draw() it."""
 
     room = ""
 
@@ -158,6 +161,10 @@ class Board(commands.Cog):
     def draw(self) -> discord.ui.LayoutView:
         raise NotImplementedError
 
+    async def drawings(self) -> dict[str, bytes]:
+        """Pictures it draws itself, by file name. What they show must also be in the words, or a change goes unnoticed."""
+        return {}
+
     async def cog_load(self) -> None:
         self.bot.refreshers.append(self.refresh)
 
@@ -167,8 +174,17 @@ class Board(commands.Cog):
                 return
             view = self.draw()
             shows = view.to_components()
-            await keep_message(self.bot, self.room, view, lambda: art(self.room), unchanged=shows == self.shown)
+            same = shows == self.shown
+            drawn = {} if same else await self.drawings()
+            await keep_message(self.bot, self.room, view, unchanged=same, pictures=lambda: [
+                art(self.room), *(discord.File(BytesIO(png), name) for name, png in drawn.items())])
             self.shown = shows  # only now, so that what Discord refused is tried again
+
+
+def bar(done: int, total: int) -> str:
+    """Ten pieces. The first one fills as soon as anything is done, the last only at the end. Give it a line of its own, or a phone breaks it in two."""
+    filled = max(min(10, 10 * done // total), done > 0) if total > 0 else 0
+    return "▰" * filled + "▱" * (10 - filled)
 
 
 def board_picture(name: str) -> discord.ui.MediaGallery:
@@ -207,6 +223,7 @@ class GatedView(discord.ui.View):
 
     def __init__(self, timeout: float = 600):
         super().__init__(timeout=timeout)
+        icons.dress_view(self)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return await interaction.client.allowed(interaction)
@@ -241,7 +258,8 @@ def lines(rows: list[str], limit: int = 1024, empty: str = "Nothing here yet.", 
 
 
 def embed(title: str, description: str | None = None) -> discord.Embed:
-    return discord.Embed(title=clip(title, 256), description=clip(description, 4096) if description else None, color=COLOR)
+    return discord.Embed(title=icons.dress(clip(title, 256), 256), color=COLOR,
+                         description=icons.dress(clip(description, 4096), 4096) if description else None)
 
 
 def choices(pairs: list[tuple[str, str]], typed: str) -> list[app_commands.Choice[str]]:

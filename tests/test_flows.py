@@ -16,7 +16,7 @@ import discord
 import pytest
 from discord.webhook.async_ import AsyncWebhookAdapter
 
-from homebase import ui
+from homebase import icons, ui
 from homebase.bot import CHANNELS, HomebaseBot
 from homebase.cogs import household as household_cog
 from homebase.cogs.chores import PickButton
@@ -123,7 +123,8 @@ def check_message(body: dict, files: list, kept: list = ()):
         assert 1 <= len(item["custom_id"]) <= 100 and item["custom_id"] not in seen
         seen.add(item["custom_id"])
         assert len(item.get("label") or "") <= 80
-        emoji = (item.get("emoji") or {}).get("name")
+        emoji = item.get("emoji") or {}
+        emoji = "" if emoji.get("id") else emoji.get("name")
         assert not emoji or ord(emoji[0]) >= 0x1F000 or emoji[0] in PLAIN_EMOJI, f"{emoji} is not an emoji"
         if item["type"] == SELECT:
             assert 1 <= len(item["options"]) <= 25
@@ -146,6 +147,7 @@ class Reply:
             out.append(m.get("content") or "")
             for e in m.get("embeds") or []:
                 out += [e.get("title", ""), e.get("description", "")]
+            out.append(shown(m))
         return "\n".join(out)
 
     @property
@@ -159,6 +161,7 @@ class FakeDiscord:
         self.ids = itertools.count(10_000)
         self.channels, self.messages, self.replies = {}, {}, {}
         self.events = {}  # Discord's own scheduled events
+        self.emojis = []  # the ones that belong to the bot
         self.fail_posts, self.refuse_events = False, ()  # the methods Discord turns down for its events
 
     # ---- storage
@@ -213,6 +216,12 @@ class FakeDiscord:
             if uid not in NAMES:
                 raise self.error(discord.NotFound, 404)
             return member(uid)
+        if path == "/applications/{application_id}/emojis":
+            if method == "GET":
+                return {"items": self.emojis}
+            assert re.fullmatch(r"\w{2,32}", body["name"]) and len(body["image"]) < 256 * 1024 * 4 / 3
+            self.emojis.append({"id": str(10 ** 18 + next(self.ids)), "name": body["name"]})
+            return self.emojis[-1]
         if (method, path) == ("POST", "/guilds/{guild_id}/channels"):
             await asyncio.sleep(0.001)  # time enough for someone else to have the same idea
             for o in body.get("permission_overwrites", []):
@@ -577,10 +586,10 @@ def test_store_buy_fulfil_decline_and_goal(run):
             return fake.in_channel("home")[-1]
 
         offer = await buy()
-        own = await fake.click(ANN, offer, "Fulfilled")
+        own = await fake.click(ANN, offer, "It happened")
         assert own.ephemeral and "partner" in own.text
-        await fake.click(BEN, offer, "Fulfilled")
-        assert "fulfilled" in offer["content"] and offer["components"] == []
+        await fake.click(BEN, offer, "It happened")
+        assert "Ben made this happen" in offer["content"] and offer["components"] == []
         await fake.click(BEN, await buy(), "Decline")
         assert points.balance(bot.conn, ANN) == 400
         await buy()
@@ -790,7 +799,7 @@ def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
         text = shown(board)
         assert board["pinned"] and board["attachments"] and board["flags"] & 4096  # nobody's phone buzzes
         assert "Wednesday, January 13" in text and "Wilson is napping" in text and "No chores on the list today." in text
-        assert labels(board) == ["Plan dinner", "Wilson", "Add", "Workout", "Undo", "☰ More"]
+        assert labels(board) == ["Plan dinner", "Feed or walk Wilson", "Add", "Workout", "Undo", "☰ More"]
         assert "0 of 400" in text and "waiting from before" not in text
         room = f"<#{db.get_setting(conn, 'channel:calendar')}>"
         assert f"📅 Nothing planned. Add something in {room}" in text
@@ -820,8 +829,8 @@ def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
         store.buy(conn, store.add_reward(conn, "Dessert run", 30), ANN, bot.now())
         text = shown(await redraw(bot, fake))
         assert "Wilson is happy" in text and "100 of 400" in text
-        assert "Weekend trip ▰▰▱▱▱▱▱▱▱▱ 50 of 200" in text and "Waiting to happen: Dessert run" in text
-        assert "-# **Ann**: level 2 · 20 pts · 🔥 1 day" in text and "-# **Ben**: level 1 · 0 pts" in text
+        assert "Weekend trip: 50 of 200 pts\n▰▰▱▱▱▱▱▱▱▱" in text and "Waiting to happen: Dessert run" in text
+        assert "Ann 20 pts · Ben 0 pts" in text
 
         for number in range(12):
             chores.add(conn, f"Chore {number}", 1, "once", today)
@@ -864,7 +873,7 @@ def test_fullest_dashboard_stays_inside_discords_limits(run):
         board = await redraw(bot, fake)  # the fake enforces 40 components and 4000 characters
         assert labels(board)[12:15] == ["Pick for me", "Cooked", "Paid"]
         for part in ("Fed", "Walked", "Dinner", "still open from", "Still open", "7:00 PM", "0/1 tasks", "workout days",
-                     "200 things", "This week", "999999", "Waiting to happen", "level", "dream", "and 18 more in"):
+                     "200 things", "This week", "999999", "Waiting to happen", "To spend in", "dream", "and 18 more in"):
             assert part in shown(board), part
 
     run(scenario)
@@ -994,9 +1003,10 @@ def test_more_menu_looks_things_up_privately(run):
             assert reply.ephemeral, label
             return reply
 
-        assert "Ann: level 1" in (await tap("My points")).text
+        mine = await tap("My points")
+        assert "points start here" in mine.text and mine.messages[-1]["attachments"][0]["filename"] == "me.png"
         week = await tap("This week")
-        assert "This week so far" in week.text and len(week.messages[-1]["attachments"]) == 3
+        assert "This week so far" in week.text and [a["filename"] for a in week.messages[-1]["attachments"]] == ["week.png"]
         assert "No chores yet" in (await tap("All chores")).text
         for n in range(14):
             chores.add(bot.conn, f"Chore {n}", 5, "once", bot.today())
@@ -1248,7 +1258,7 @@ def test_wilson_care_panel_and_dinner_nudge(run):
         bot.jobs = [j for j in bot.jobs if j.name == "wilson_dinner"]
         await bot.run_due_jobs(fake.clock[0])
         nudge = fake.in_channel("home")[-1]
-        assert nudge["content"] == "🍽️ Wilson's dinner isn't logged yet"
+        assert nudge["content"] == "🥣 Wilson's dinner isn't logged yet"
         assert (await fake.click(BEN, nudge, "Fed")).ephemeral
         assert "Ben fed Wilson" in fake.in_channel("home")[-1]["content"]
 
@@ -1743,7 +1753,7 @@ def test_start_here_explains_the_server_with_buttons_that_exist(run):
         await cog.refresh()
         guide, = fake.in_channel("guide")
         text = shown(guide)
-        assert guide["pinned"] and [a["filename"] for a in guide["attachments"]] == ["quest.png"] and "House rules" in text
+        assert guide["pinned"] and [a["filename"] for a in guide["attachments"]] == ["start-here.png"] and "House rules" in text
         assert all(bot.where(name) in text for name in CHANNELS if name != "guide") and "{" not in text
         room = fake.channels[int(guide["channel_id"])]
         assert not any(int(o["allow"]) & 2048 for o in room["permission_overwrites"] if int(o["id"]) in (ANN, BEN))
@@ -1753,9 +1763,9 @@ def test_start_here_explains_the_server_with_buttons_that_exist(run):
         more = (await fake.click(ANN, board, "More")).messages[-1]
         store.starter(bot.conn)
         real = {label for message in (board, panel, more, await calendar(bot, fake), await rewards(bot, fake))
-                for label in labels(message)} | {"Fulfilled"}
+                for label in labels(message)} | {"It happened"}
         named = re.findall(r"\*\*[^\w\s*]+ ?([\w ]+)\*\*", text)
-        assert len(named) == 6 and {name.strip() for name in named} <= {label.lstrip("☰ ") for label in real}
+        assert len(named) == 6 and "**Get**" in text and {name.strip() for name in named} <= {label.lstrip("☰ ") for label in real}
 
         helped = await fake.click(BEN, guide, "Help")
         assert helped.ephemeral and "Getting started" in str(helped.messages[-1]["embeds"])
@@ -1890,7 +1900,7 @@ def test_the_bills_room_at_its_fullest(run):
         for row in bills.open_instances(bot.conn)[:6]:
             bills.pay(bot.conn, row["id"], row["rev"], ANN, None, bot.now())
         board = await money(bot, fake)  # the fake enforces 40 components and 4000 characters
-        assert labels(board) == ["Paid"] * 8 + ["Add a bill", "Paid back", "Change or remove"] and "4 more" in shown(board)
+        assert labels(board) == ["Paid"] * 8 + ["Add a bill", "Paid back", "Change or remove", "What we spent"] and "4 more" in shown(board)
 
     run(scenario)
 
@@ -1919,7 +1929,7 @@ def test_points_are_spent_in_the_rewards_room(run):
     async def scenario(bot, fake):
         await household(fake)
         empty = await rewards(bot, fake)
-        assert "Nothing here yet" in shown(empty) and labels(empty) == ["Add a reward"]
+        assert "Nothing here yet" in shown(empty) and labels(empty) == ["Add a reward", "Shared goal"]
         form = await fake.click(BEN, empty, "Add a reward")
         bad = await fake.submit(BEN, form, "Nap", "lots", "")
         form = await fake.click(BEN, bad.messages[-1], "Try again")
@@ -1935,10 +1945,54 @@ def test_points_are_spent_in_the_rewards_room(run):
         await fake.click(ANN, asked.messages[-1], "Buy")
         assert points.balance(bot.conn, ANN) == 10 and "got **Nap" in fake.in_channel("home")[-1]["content"]
         assert "waiting to happen" in shown(await rewards(bot, fake)) and await rewards(bot, fake) is board
-        await fake.click(BEN, fake.in_channel("home")[-1], "Fulfilled")
+        await fake.click(BEN, fake.in_channel("home")[-1], "It happened")
         assert "waiting to happen" not in shown(await rewards(bot, fake))
         store.remove_reward(bot.conn, store.rewards(bot.conn)[0]["id"])
         assert "isn't there any more" in (await fake.click(ANN, copy.deepcopy(board), "Get")).text
+
+    run(scenario)
+
+
+def test_his_own_emoji_replace_the_ordinary_ones(run, monkeypatch):
+    monkeypatch.setattr(icons, "_known", {})
+
+    async def scenario(bot, fake):
+        await household(fake)
+        assert "✅" not in icons.STANDS_FOR.values() and icons.dress("✅ ▰▱") == "✅ ▰▱"
+        await icons.load(bot)
+        count = len(fake.emojis)
+        await icons.load(bot)
+        assert len(fake.emojis) == count == len(icons.BARS | set(icons.STANDS_FOR.values()))
+        assert re.fullmatch(r"<:check_\w+:\d+> <:bar_start_on_\w+:\d+><:bar_mid_off_\w+:\d+><:bar_end_off_\w+:\d+>", icons.dress("✅ ▰▱▱"))
+        assert icons.dress("✅" * 100) == "✅" * 100  # too long with his
+
+        store.create_goal(bot.conn, "Trip", 100, bot.now())
+        board = await redraw(bot, fake)
+        assert "<:target_" in shown(board) and "▱" not in shown(board) and fake.button(board, "Undo")["emoji"]["name"].startswith("undo_")
+        await bot.post("home", "🎁 for you", ping=[ANN])
+        assert fake.in_channel("home")[-1]["content"].endswith("🎁 for you")  # a notification can't show his
+        for n in range(60):
+            await bot.post("home", f"✅ Chore {n}")
+        posts = [m["content"] for m in fake.in_channel("home") if "Chore" in m["content"]]
+        assert len(posts) > 1 and not any("✅" in p for p in posts)
+
+    run(scenario)
+
+
+def test_what_was_spent_is_shown_from_the_bills_room(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today = bot.conn, bot.today()
+        bills.add(conn, "Rent", 90000, "once", today)
+        cog = bot.get_cog("BillsRoom")
+        await cog.refresh()
+        board = fake.in_channel("bills")[-1]
+        assert "What we spent" not in labels(board)
+        due = bills.open_instances(conn)[0]
+        bills.pay(conn, due["id"], due["rev"], ANN, None, bot.now())
+        await cog.refresh()
+        spent = await fake.click(BEN, board, "What we spent")
+        assert spent.ephemeral and [a["filename"] for a in spent.messages[-1]["attachments"]] == ["month.png"]
 
     run(scenario)
 
@@ -1953,7 +2007,8 @@ def test_the_rewards_room_at_its_fullest(run):
             store.buy(bot.conn, item["id"], ANN, bot.now())
         store.create_goal(bot.conn, "_" * 80, 1000, bot.now())
         board = await rewards(bot, fake)  # the fake enforces 40 components and 4000 characters
-        assert labels(board) == ["Get"] * 8 + ["Waiting", "Add a reward", "Change or remove", "All rewards"]
+        assert labels(board) == ["Get for 10"] * 8 + ["Waiting", "Add a reward", "Change or remove", "All rewards", "Shared goal"]
+        assert [a["filename"] for a in board["attachments"]] == ["rewards.png", "goal.png"]
         assert (await fake.click(BEN, board, "All rewards")).ephemeral
 
     run(scenario)
@@ -2020,7 +2075,7 @@ def test_waiting_rewards_are_settled_in_the_rewards_room(run):
         before = copy.deepcopy(board)
         assert labels((await fake.click(ANN, board, "Waiting")).messages[-1]) == ["Cancel: Nap"]
         await fake.click(BEN, (await fake.click(BEN, board, "Waiting")).messages[-1], "✅ Nap")
-        assert "Waiting" not in labels(await rewards(bot, fake)) and any("fulfilled **Nap**" in m["content"] for m in fake.in_channel("home"))
+        assert "Waiting" not in labels(await rewards(bot, fake)) and any("made this happen: **Nap**" in m["content"] for m in fake.in_channel("home"))
         assert "Nothing is waiting" in (await fake.click(BEN, before, "Waiting")).text
 
     run(scenario)

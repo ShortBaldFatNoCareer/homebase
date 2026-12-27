@@ -8,7 +8,7 @@ from discord.utils import escape_markdown as esc
 from .. import ui
 from ..core import bills, db, recur
 from ..core.errors import UserError
-from .bills import PaidButton, owed_line, parse_split, pay_back_form, split_text, split_words
+from .bills import PaidButton, owed_line, parse_split, pay_back_form, show_spending, split_text, split_words
 from .quick import FORMS, Editable, Form, QuickModal, pick_to_change, typed_over
 
 MOST = 8  # three components each, so that the message stays inside Discord's 40
@@ -87,6 +87,18 @@ class PayBackButton(ui.GatedButton, template=r"hb:bills:back"):
         await interaction.response.send_modal(pay_back_form(interaction.client))
 
 
+class SpendingButton(ui.GatedButton, template=r"hb:bills:spent"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="What we spent", emoji="📊", custom_id="hb:bills:spent"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await show_spending(interaction, private=True)
+
+
 class BillsRoom(ui.Board):
     room = "bills"
 
@@ -94,7 +106,7 @@ class BillsRoom(ui.Board):
         conn, today = self.bot.conn, self.bot.today()
         bills.reconcile(conn, today)
         due, owed = bills.open_instances(conn), owed_line(conn)
-        head = ["## 🧾 Bills", *([f"⚖️ {owed or 'You two are even'}", "-# What each payment left the other one owing, minus what was paid back."]
+        head = [*([f"⚖️ {owed or 'You two are even'}", "-# What each payment left the other one owing, minus what was paid back."]
                                if len(db.members(conn)) > 1 else [])]
         rows = []
         for r in due[:MOST]:
@@ -109,12 +121,13 @@ class BillsRoom(ui.Board):
         paid = [f"-# {_day(r['paid_on'])}: {esc(db.member_name(conn, r['paid_by']))} paid {esc(r['name'])}, {bills.money(r['paid_cents'])}"
                 for r in bills.recent(conn, 5)]
         return ui.persistent_layout(Container(
-            ui.board_picture("bills"), TextDisplay("\n".join(head)), Separator(), *rows,
+            ui.board_picture("bills"), *([TextDisplay("\n".join(head)), Separator()] if head else []), *rows,
             *([Separator(), TextDisplay(ui.lines(["**Paid lately**", *paid], 1000))] if paid else []),
-            ActionRow(AddBillButton(), *([PayBackButton()] if owed else []), *([ChangeBillButton()] if due else [])),
+            ActionRow(AddBillButton(), *([PayBackButton()] if owed else []), *([ChangeBillButton()] if due else []),
+                      *([SpendingButton()] if paid else [])),
             accent_color=ui.COLOR))
 
 
 async def setup(bot):
     await bot.add_cog(BillsRoom(bot))
-    bot.add_dynamic_items(AddBillButton, ChangeBillButton, PayBackButton)
+    bot.add_dynamic_items(AddBillButton, ChangeBillButton, PayBackButton, SpendingButton)

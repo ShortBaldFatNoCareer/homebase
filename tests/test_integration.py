@@ -113,14 +113,14 @@ def test_weight_never_appears_in_shared_output(conn):
         embeds = [dashboard.digest_embed(conn, SUNDAY)]
         for final in (True, False):
             embed, files = await cog.recap_message(SUNDAY, final)
-            assert len(files) == 3
+            assert len(files) == 1
             embeds.append(embed)
         assert all(len(e) <= 6000 for e in embeds)
         return [*(e.to_dict() for e in embeds), dashboard.dashboard_view(bot, SUNDAY).to_components()]
 
     for shared in asyncio.run(run()):
         text = str(shared).lower()
-        assert "dentist" in text or "together" in text
+        assert "dentist" in text or "week in review" in text or "this week" in text
         assert "187" not in text and "weight" not in text
 
 

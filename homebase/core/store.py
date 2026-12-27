@@ -87,7 +87,7 @@ def buy(conn, reward_id: int, user_id: int, now: datetime, cost: int | None = No
     with db.tx(conn):
         item = reward(conn, reward_id)
         if cost is not None and cost != item["cost"]:
-            raise UserError(f"The price of {item['name']} just changed to {item['cost']}. Tap 🎁 Get again.")
+            raise UserError(f"The price of {item['name']} just changed to {item['cost']}. Tap Get again.")
         rid = conn.execute(
             "INSERT INTO redemptions(reward_id,name,cost,buyer,created_on,created_at) VALUES(?,?,?,?,?,?)",
             (reward_id, item["name"], item["cost"], user_id, clock.household_day(now).isoformat(), clock.utc_text(now))).lastrowid

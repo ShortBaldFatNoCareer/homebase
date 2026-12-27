@@ -7,8 +7,9 @@ from typing import Literal
 import discord
 from discord import app_commands
 from discord.ext import commands
+from discord.ui import Container, MediaGallery, TextDisplay
 
-from .. import ui
+from .. import cards, charts, ui
 from ..bot import BOARDS, CHANNELS, HomebaseBot
 from ..core import achievements, away, chores, db, household, points, store
 from ..core.errors import UserError
@@ -221,31 +222,23 @@ class SetupView(ui.GatedView):
         await join_house(interaction, select.values[0])
 
 
-def _bar(done: int, size: int) -> str:
-    filled = done * 10 // size
-    return "▰" * filled + "▱" * (10 - filled)
-
-
 async def show_me(interaction: discord.Interaction, chart: bool = False) -> None:
     bot: HomebaseBot = interaction.client
     await interaction.response.defer(ephemeral=True, thinking=True)
     user_id, today = interaction.user.id, bot.today()
     info = household.profile(bot.conn, user_id, today)
-    embed = ui.embed(
-        f"{info['name']}: level {info['level']}",
-        f"{_bar(info['into_level'], info['level_size'])} {info['into_level']} of {info['level_size']} points to level {info['level'] + 1}\n"
-        f"💰 {info['balance']} points to spend\n🔥 {info['streak']} day streak")
-    embed.add_field(name="Achievements", value=ui.lines(info["achievements"], empty="Your first one is on the way."), inline=False)
-    history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]
-    embed.add_field(name="Recent", value=ui.lines(history), inline=False)
-    extra = {}
+    card = (info["name"], info["level"], info["into_level"], info["level_size"], info["balance"], info["days"], info["streak"],
+            info["badges"], info["upcoming"])
+    files = [await bot.render(cards.me, *card, filename="me.png", alt=cards.me_alt(*card))]
     if chart:
-        from .. import charts
-
         series = {info["name"]: points.daily_earned(bot.conn, user_id, today - timedelta(days=13), today)}
-        extra["file"] = await bot.render(charts.points_by_day, series)
-        embed.set_image(url="attachment://chart.png")
-    await interaction.followup.send(embed=embed, ephemeral=True, **extra)
+        files.append(await bot.render(charts.points_by_day, series))
+    history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]
+    await interaction.followup.send(ephemeral=True, files=files, view=ui.persistent_layout(Container(
+        *(MediaGallery(discord.MediaGalleryItem(f"attachment://{file.filename}", description=file.description)) for file in files),
+        TextDisplay(ui.lines(["**Lately**", *history], 1500) if history else "Tap something you did and your points start here."),
+        TextDisplay(f"-# Spend points in {bot.where('rewards')}. Levels count all you ever earned, so spending never lowers yours."),
+        accent_color=ui.COLOR)))
 
 
 def _away_changed(bot: HomebaseBot) -> None:

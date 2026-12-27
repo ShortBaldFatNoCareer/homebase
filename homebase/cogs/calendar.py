@@ -213,7 +213,7 @@ class Calendar(commands.Cog):
             shows = (view.to_components(), page)
             same = self.drawn is not None and self.drawn[0] == shows
             png = self.drawn[1] if same else (await bot.render(charts.month, *page)).fp.read()
-            await ui.keep_message(bot, "calendar", view, lambda: discord.File(BytesIO(png), "month.png"), unchanged=same)
+            await ui.keep_message(bot, "calendar", view, lambda: [discord.File(BytesIO(png), "month.png")], unchanged=same)
             self.drawn = shows, png  # only now, so that what Discord refused is tried again
 
 

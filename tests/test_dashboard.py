@@ -32,7 +32,9 @@ def test_recap_compares_each_person_with_their_own_past(conn, now):
     assert (data["start"], data["end"]) == (MONDAY, MONDAY + timedelta(6))
     assert (data["total"], ann["points"], ann["usual"], ben["usual"]) == (50, 50, 30, None)
     text = "\n".join(recap.lines(data, final=True))
-    assert text.index("Together") < text.index("Ann") and "winner" not in text.lower()
+    assert "Ann" not in text and "points" not in text  # she did no chore, workout or meal, and points are only ever counted together
+    title, toward, target, days, counts, usual = recap.card(data)
+    assert (toward, days[0], counts, usual) == (50, "done", [], 30)
 
 
 def test_team_bonus_pays_both_once_and_ignores_bonus_rows(conn, now):

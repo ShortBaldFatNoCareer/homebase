@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import charts, ui
+from .. import cards, charts, ui
 from ..core import bills, db, events, recur
 from ..core.errors import UserError
 
@@ -171,6 +171,21 @@ class UndoPayBackButton(ui.GatedButton, template=r"hb:bill:unback:(?P<id>\d+)"):
             content=f"↩️ The {bills.money(cents)} wasn't paid back after all.{in_all(bot.conn)}", view=None)
 
 
+async def show_spending(interaction: discord.Interaction, *, private: bool = False) -> None:
+    """The latest month with something paid, and the last six next to each other."""
+    bot = interaction.client
+    data = bills.monthly_by_category(bot.conn, bot.today())
+    if not any(data.values()):
+        raise UserError("Nothing paid yet, so there's nothing to show.")
+    await interaction.response.defer(ephemeral=private, thinking=True)
+    month = max(key for key, spent in data.items() if spent)
+    card = f"{date.fromisoformat(month + '-01'):%B}", list(data[month].items())
+    files = [await bot.render(cards.bills, *card, filename="month.png", alt=cards.bills_alt(*card))]
+    if sum(map(bool, data.values())) > 1:
+        files.append(await bot.render(charts.bill_spend, data))
+    await interaction.followup.send(files=files, ephemeral=private)
+
+
 class Bills(commands.Cog):
     group = app_commands.Group(name="bill", description="Household bills")
 
@@ -287,11 +302,7 @@ class Bills(commands.Cog):
 
     @group.command(name="chart", description="Monthly spending by category")
     async def chart(self, interaction: discord.Interaction):
-        data = bills.monthly_by_category(self.bot.conn, self.bot.today())
-        if not any(data.values()):
-            raise UserError("Nothing paid yet, so there's nothing to chart.")
-        await interaction.response.defer()
-        await interaction.followup.send(file=await self.bot.render(charts.bill_spend, data))
+        await show_spending(interaction)
 
 
 async def setup(bot):
