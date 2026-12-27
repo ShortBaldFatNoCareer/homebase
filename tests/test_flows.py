@@ -19,7 +19,7 @@ from homebase.bot import HomebaseBot
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import db, events, notes, points
+from homebase.core import care, db, events, meals, notes, points
 
 from .conftest import ANN, BEN, TZ
 
@@ -836,3 +836,63 @@ def test_notes_tuck_in_wilson_photos_surprise_and_countdown(run):
         assert digest["image"]["url"] and not notes.due(bot.conn, bot.today())
 
     run(scenario, expected=("could not post", "job digest failed"))
+
+
+def test_a_busy_care_day_stays_readable_on_the_dashboard(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        bot.conn.execute("UPDATE members SET name=name || ' of the Very Long Display Name'")
+        for minute, kind in enumerate(("fed", "fed", "fed", "walk", "walk", "walk", "groom")):
+            care.log(bot.conn, kind, ANN, bot.now() + timedelta(minutes=minute), together=True, again=True)
+        await bot.get_cog("Dashboard").refresh()
+        fields = fake.in_channel("dashboard")[0]["embeds"][0]["fields"]
+        shown = next(f["value"] for f in fields if f["name"] == "🐾 Wilson")
+        assert "Fed" in shown and "Walked" in shown and "Groomed" in shown
+
+    run(scenario)
+
+
+def test_anything_but_now_holds_a_note(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await bot.get_cog("Dashboard").refresh()
+        dashboard = fake.in_channel("dashboard")[0]
+        for when in ("tmrw", "Tomorrow", "in the morning"):
+            opened = await fake.click(ANN, dashboard, "Note")
+            await fake.submit(ANN, opened, "surprise!", when)
+        assert bot.conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 3
+        assert not any(m["embeds"] for m in fake.in_channel("home"))
+        for when in ("", " Now "):
+            opened = await fake.click(ANN, dashboard, "Note")
+            await fake.submit(ANN, opened, "hi", when)
+        assert sum(bool(m["embeds"]) for m in fake.in_channel("home")) == 2
+
+    run(scenario)
+
+
+def test_setup_brings_back_a_deleted_welcome(run):
+    async def scenario(bot, fake):
+        def welcomes():
+            return [m for m in fake.in_channel("home") if "Welcome home!" in m["content"]]
+
+        await household(fake)
+        await fake.command(ANN, "setup")
+        assert len(welcomes()) == 1
+        del fake.messages[int(welcomes()[0]["id"])]
+        await fake.command(ANN, "setup")
+        assert len(welcomes()) == 1
+
+    run(scenario)
+
+
+def test_surprise_dinner_keeps_tonights_cook(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        meals.add_recipe(bot.conn, "Tacos", "shells")
+        meals.plan(bot.conn, bot.today(), "dinner", "Soup", cook=BEN)
+        picked = await fake.command(ANN, "meal surprise")
+        await fake.click(ANN, picked.messages[-1], "Plan it tonight")
+        tonight = meals.find(bot.conn, bot.today(), "dinner")
+        assert tonight["title"] == "Tacos" and tonight["cook"] == BEN
+
+    run(scenario)

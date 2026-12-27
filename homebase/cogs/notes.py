@@ -40,8 +40,8 @@ class NoteModal(ui.GatedModal, title="A note for Wilson to carry"):
                                 required=False, max_length=20)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        when = self.when.value.lower()
-        await send(interaction, self.text.value, "tom" in when or "morning" in when)
+        # anything we can't read as "now" waits: a surprise sent early can't be taken back
+        await send(interaction, self.text.value, self.when.value.strip().lower() not in ("", "now", "right now", "today"))
 
 
 class NoteButton(ui.GatedButton, template=r"hb:note:write"):

@@ -82,7 +82,7 @@ def dashboard_embed(conn, today: date) -> discord.Embed:
     count = groceries.open_count(conn)
     if count:
         embed.add_field(name="🛒 Groceries", value=f"{count} item{'' if count == 1 else 's'} on the list", inline=False)
-    embed.add_field(name="🐾 Wilson", value=ui.lines(wilson.summary(conn, today), 300), inline=False)
+    embed.add_field(name="🐾 Wilson", value=ui.lines(wilson.summary(conn, today), 800), inline=False)
     rows = _points_lines(conn, today)
     if rows:
         embed.add_field(name="⭐ Points", value=ui.lines(rows, 500), inline=False)
