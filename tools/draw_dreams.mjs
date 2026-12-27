@@ -1,13 +1,10 @@
 // Redraws the postcards of the places Wilson dreams about. Run: npm i sharp && node tools/draw_dreams.mjs
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
 import {ball,flower,heart,leaf,loaf,path,pf,run,sitting,st} from './wilson.mjs';
-import {apple,at,box,butterfly,carrot,clip,cloud,crate,dots,fade,fire,glow,heap,moon,oval,pine,shell,spark,sunflower,tent,tree,umbrella} from './props.mjs';
+import {apple,at,box,butterfly,carrot,clip,cloud,crate,dots,fade,fire,glow,heap,many,moon,oval,pine,shade,shell,spark,stand,sunflower,tent,tree,umbrella} from './props.mjs';
 const out=new URL('../homebase/assets/dreams/', import.meta.url).pathname;
 const sky=(a,b)=>fade(a,b,f=>box(0,0,1200,750,f,'none',0));
-const shade=(x,y,rx)=>`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${rx/11}" fill="#000" opacity=".13"/>`;
-const stand=(x,y,k,dog)=>shade(x,y,230*k)+at(x-400*k,y-684*k,k,dog); // feet at x,y
 const STARS=[[90,90,4],[210,190,3],[330,70,3],[470,150,4],[600,60,3],[730,170,3],[880,80,4],[1010,200,3],[1110,90,4],[150,320,3],[1060,330,3],[400,260,2.5],[820,280,2.5]];
-const many=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
 const rope=x=>{const t=x%600/600,[a,b,c]=x<600?[60,130,70]:[70,10,60];return Math.round((1-t)**2*a+2*t*(1-t)*b+t*t*c);}; // height of the market's bunting line
 const PLACES={
  beach:()=>sky('#6fd3e6','#c9f3ee')+`<circle cx="960" cy="140" r="66" fill="#fff0b0"/>`+cloud(300,150,1.3)+cloud(680,90,.8)
@@ -26,7 +23,7 @@ const PLACES={
   +at(110,480,1.5,pine('#4f94a0','#2f6b78','#fff'))+at(1080,480,1.7,pine('#4f94a0','#2f6b78','#fff'))+at(270,500,1,pine('#4f94a0','#2f6b78','#fff'))
   +pf('M0,560 Q300,490 640,548 T1200,520 V750 H0Z','#fff')+pf('M0,640 Q400,590 760,640 T1200,620 V750 H0Z','#e3f0fd')
   +at(1020,600,1.05,`<circle cy="60" r="62" fill="#fff" stroke="#b7cfe8" stroke-width="6"/><circle cy="-34" r="44" fill="#fff" stroke="#b7cfe8" stroke-width="6"/><circle cx="-14" cy="-44" r="5" fill="#333"/><circle cx="14" cy="-44" r="5" fill="#333"/>`+pf('M0,-34 L34,-26 L0,-20Z','#ff934f')+st('M-18,-14 Q0,0 18,-14','#333',4)+st('M-56,40 L-104,6 M56,40 L104,10','#8a5a38',7))
-  +dots(many(34,i=>`${(i*173)%1200},${(i*109)%560} `).trim().split(' ').map((p,i)=>[...p.split(',').map(Number),3+i%4]),'#fff',.95)+shade(560,690,210)+at(560-442*.78,160,.78,run('joy','plain'),-2),
+  +dots(many(34,i=>`${(i*173)%1200},${(i*109)%560} `).trim().split(' ').map((p,i)=>[...p.split(',').map(Number),3+i%4]),'#fff',.95)+shade(560,690,.91)+at(560-442*.78,160,.78,run('joy','plain'),-2),
  moon:()=>sky('#2b2162','#7a55b5')+dots(STARS)+at(970,170,1,`<circle r="86" fill="#6fc3e8"/>`+clip('<circle r="86"/>',pf('M-90,-20 C-50,-60 -20,-30 -30,0 C-40,30 -70,30 -90,20Z M10,-80 C50,-70 60,-40 30,-24 C10,-20 0,-50 10,-80Z M0,30 C40,10 80,30 60,80 H10Z','#7fd08c')))
   +at(210,200,.8,`<circle r="54" fill="#ffb38a"/><ellipse rx="100" ry="22" fill="none" stroke="#ffe0b8" stroke-width="12" transform="rotate(-18)"/>`+pf('M-51,14 A54,54 0 0 1 50,-19 Z','#ffb38a'))
   +oval(600,900,900,360,'#d9d2f0')+[[190,660,80,22],[960,650,100,26],[380,720,60,14],[820,720,50,12]].map(([x,y,a,b])=>oval(x,y,a,b,'#b9aede')+oval(x,y+5,a-14,b-8,'#a798d2')).join('')

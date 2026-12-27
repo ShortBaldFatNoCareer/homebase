@@ -1,14 +1,11 @@
 // Redraws Wilson joining in with everyday things. Run: npm i sharp && node tools/draw_scenes.mjs
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
-import {ball,bone,flower,glasses,heart,limb,loaf,nap,path,paw,pf,print,run,sitting,st,star,wearHat} from './wilson.mjs';
-import {apple,at,box,carrot,clip,cloud,dots,fade,frame,glow,lamp,moon,oval,pine,plant,sofa,spark,thing,tree,window} from './props.mjs';
+import {ball,bone,flower,glasses,head,heart,limb,loaf,nap,neck,path,paw,pf,print,run,sit,sitting,st,star,wearHat} from './wilson.mjs';
+import {apple,at,box,carrot,clip,cloud,dots,fade,frame,glow,lamp,many,moon,oval,pine,plant,sofa,spark,stand,thing,tree,window} from './props.mjs';
 const out=new URL('../homebase/assets/scenes/', import.meta.url).pathname;
-const many=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
 const sky=(a,b)=>fade(a,b,f=>box(0,0,1200,675,f,'none',0));
 const room=(a,b,f='#d9a06c',p='#bd8450',trim='#fff6e8')=>sky(a,b)+box(0,470,1200,205,f,'none',0)+st('M0,528 H1200 M0,596 H1200 M200,480 V528 M620,480 V528 M1010,480 V528 M90,528 V596 M420,528 V596 M840,528 V596 M250,596 V675 M700,596 V675 M1090,596 V675',p,4)+box(0,450,1200,26,trim,'none',0);
 const rug=(x,y,rx,a,b)=>oval(x,y,rx,rx/6.2,a)+oval(x,y-5,rx-26,rx/6.2-14,b);
-const shade=(x,y,k)=>`<ellipse cx="${x}" cy="${y}" rx="${230*k}" ry="${20*k}" fill="#000" opacity=".14"/>`;
-const stand=(x,y,k,dog)=>shade(x,y,k)+at(x-400*k,y-684*k,k,dog); // feet at x,y
 const day=box(-122,-102,244,204,'#8fd6f5')+cloud(-46,-50,.45)+pf('M-122,102 V46 Q-50,6 30,46 T122,36 V102Z','#9ad27a')+pf('M-122,102 V78 Q-20,52 122,80 V102Z','#78b85c');
 const steam=(x,y)=>st(`M${x},${y} q-14,-18 0,-36 t0,-36 M${x+34},${y} q-14,-18 0,-36 t0,-36`,'#fff',8).replace('/>',' opacity=".8"/>');
 const hearts=ps=>ps.map(([x,y,k])=>heart('#ef6f8e')(x,y,k)).join('');
@@ -38,9 +35,9 @@ const SCENES={
   +at(600-400*.86,40,.86,sitting('joy',o,-6,[])+wearHat('chef'))+box(0,520,1200,170,'#e8a878','#a5663a',0,6)+box(0,500,1200,40,'#fff6e8','#c9a878',8,6)+at(600-400*.86,40,.86,limb('M330,530 L300,556',300,556)+limb('M470,530 L500,556',500,556))
   +thing('pot',900,440,1.35)+carrot(230,470,1.4,70)+carrot(330,484,1.2,100)+apple(150,470,1.5,'#ef5f4d')+box(1030,458,140,42,'#c98f58','#8a5a38',8)+oval(1064,452,20,16,'#8fd07a','#4f9a4a',4)+oval(1104,450,22,18,'#8fd07a','#4f9a4a',4),
  workout:()=>room('#ffc0a0','#ffe0c8','#b9c4d9','#9aa8c4')+at(230,200,1.15,window(day))+at(980,240,1,box(-150,-120,300,20,'#8a5a38')+box(-150,20,300,20,'#8a5a38')+[-90,0,90].map(x=>thing('dumbbell',x,-20,.8,24)).join(''))+rug(600,612,380,'#7a5fe0','#a896f5')
-  +stand(590,634,.8,cheering('joy',wearHat('sweatband'))+thing('dumbbell',640,372,1.1,24))+thing('shoe',240,600,1.1)+thing('shoe',330,620,1.1)+st('M868,276 q24,24 24,56 M900,250 q34,34 34,80','#fff',8)+box(890,560,60,86,'#5fb0ad','#33787a',12,6)+box(904,540,32,26,'#fff','#33787a',6,5),
+  +stand(590,634,.8,cheering('joy',wearHat('sweatband')+thing('dumbbell',626,400,1.25,24)))+thing('shoe',240,600,1.1)+thing('shoe',330,620,1.1)+st('M868,276 q24,24 24,56 M900,250 q34,34 34,80','#fff',8)+box(890,560,60,86,'#5fb0ad','#33787a',12,6)+box(904,540,32,26,'#fff','#33787a',6,5),
  goal:()=>sky('#7ecbf0','#dff5ff')+cloud(180,130,1.4)+cloud(1000,190,1.5)+cloud(620,70,.9)+pf('M-20,675 L260,320 L470,560 L980,300 L1240,675Z','#a9c4e6')+path('M120,700 L470,470 Q600,420 740,470 L1100,700Z','#7fbf78','#4f9455',6)+pf('M470,470 Q600,420 740,470 L800,510 Q740,520 690,500 Q640,530 590,500 Q540,526 500,500 Q460,520 410,510Z','#a9dc94')
-  +st('M810,520 V150','#8a5a38',14)+path('M816,150 Q880,120 940,160 T1050,150 V290 Q990,320 930,290 T816,290Z','#ef6f8e','#b0415e',6)+star('#ffd34d')(925,222,3)+confetti(38,360)+stand(600,520,.66,cheering('stars')),
+  +st('M810,520 V150','#8a5a38',14)+path('M816,150 Q880,120 940,160 T1050,150 V290 Q990,320 930,290 T816,290Z','#7a5fe0','#4b369f',6)+print(928,218,3)+confetti(38,360)+stand(600,520,.66,cheering('stars')),
  levelup:()=>sky('#6a4fd0','#b08cf5')+rays(600,300,'#fff',18)+confetti(60,640)+path('M330,675 L360,560 H840 L870,675Z','#ffd34d','#b9800f',7)+box(330,530,540,44,'#ffe38a','#b9800f',12,7)+star('#fff')(600,624,2.4)
   +at(600-400*.72,48,.72,cheering('stars'))+spark(250,230,2)+spark(960,200,1.7)+spark(300,440,1.1)+spark(920,430,1.3)+star('#ffd34d')(170,350,3)+star('#ffd34d')(1040,340,3.2),
  recap:()=>room('#c4d4f7','#e4ecff')+at(160,220,1,window(day))+rug(560,614,380,'#8d7fd8','#b9aef0')+st('M840,600 L890,150 M1100,600 L1050,150 M970,600 V200','#a0683f',14)+box(760,110,420,320,'#fffaf0','#a0683f',10,10)+[[70,'#7fd0c4'],[120,'#8fb4f5'],[96,'#ffd34d'],[160,'#ef8fa9'],[140,'#9c86f0'],[196,'#7fd0a0'],[176,'#ffb06b']].map(([h,c],i)=>box(796+i*51,396-h,36,h,c,'none',7)).join('')+st('M786,400 H1156','#c9b89f',6)+heart('#ef6f8e')(1069,168,1.2)
@@ -76,7 +73,7 @@ const SCENES={
   +stand(600,634,.76,sitting('wink',o,-10,[])+thing('camera',400,520,1.45)+limb('M316,500 L290,530',296,540,20)+limb('M484,500 L510,530',504,540,-20))+spark(700,470,1.6,'#fff'),
  note:()=>sky('#a9d5f7','#e9f6ff')+cloud(190,130,1.4)+cloud(960,100,1.2)+cloud(620,60,.7)+pf('M0,470 Q320,410 660,460 T1200,440 V675 H0Z','#a9d98a')+pf('M0,570 Q400,530 1200,570 V675 H0Z','#86c56f')+at(980,470,1,box(-14,0,28,180,'#a0683f','#6d4629',4,6)+path('M-90,0 V-60 a44,44 0 0 1 88,0 V0Z','#3b6fc4','#25498a',6)+path('M-46,-104 H56 a44,44 0 0 1 44,44 V0 H-2 V-60 a44,44 0 0 0 -44,-44Z','#5b8def','#25498a',6)+st('M60,-58 V-128','#8a5a38',8)+box(60,-128,46,28,'#e5564f','#a5322f',4))
   +stand(520,634,.8,sitting('love',o,-14,[])+thing('envelope',400,532,1.6)+limb('M312,500 L284,540',288,552,20)+limb('M488,500 L516,540',512,552,-20))+hearts([[240,360,1.8],[790,300,1.6],[310,260,1.2]]),
- reward:()=>sky('#ffd06b','#ffeab8')+rays(600,360,'#fff',18)+confetti(50,520)+at(600-400*.84,20,.84,sitting('stars',o,-14,[]))+box(330,440,540,240,'#ef6f8e','#b0415e',14,8)+box(560,440,80,240,'#ffd34d','#c98d12',0,6)+box(300,410,600,60,'#ff8fa9','#b0415e',14,8)+box(556,410,88,60,'#ffd34d','#c98d12',0,6)+at(600-400*.84,20,.84,limb('M320,480 L292,478',292,472)+limb('M480,480 L508,478',508,472))+at(950,300,1,path('M-190,20 L150,-60 L164,0 L-176,80Z','#ff8fa9','#b0415e',8)+path('M-50,-12 L20,-29 L34,30 L-36,46Z','#ffd34d','#c98d12',5),28),
+ reward:()=>sky('#ffd06b','#ffeab8')+rays(600,360,'#fff',18)+confetti(50,520)+at(600-400*.84,20,.84,sit(o,[])+neck(o)+head('stars',o))+box(330,440,540,240,'#ef6f8e','#b0415e',14,8)+box(560,440,80,240,'#ffd34d','#c98d12',0,6)+box(300,410,600,60,'#ff8fa9','#b0415e',14,8)+box(556,410,88,60,'#ffd34d','#c98d12',0,6)+at(600-400*.84,20,.84,limb('M320,480 L292,478',292,472)+limb('M480,480 L508,478',508,472))+at(950,300,1,path('M-190,20 L150,-60 L164,0 L-176,80Z','#ff8fa9','#b0415e',8)+path('M-50,-12 L20,-29 L34,30 L-36,46Z','#ffd34d','#c98d12',5),28),
  quest:()=>sky('#8fd0a8','#dff2c4')+at(130,390,2,pine('#4a9a6c','#2f6f4c'))+at(1080,380,2.2,pine('#4a9a6c','#2f6f4c'))+at(300,390,1.3,pine('#68b487','#3f8560'))+at(890,390,1.3,pine('#68b487','#3f8560'))+pf('M0,490 Q340,430 660,480 T1200,460 V675 H0Z','#7dbb66')+pf('M420,675 C460,600 560,560 580,478 H650 C670,560 780,600 830,675Z','#ecd6ab')
   +at(1000,500,1,box(-10,-60,20,150,'#a0683f','#6d4629',4,5)+path('M-90,-70 H60 L96,-40 L60,-10 H-90Z','#e0b27a','#8a5a38',6)+print(-14,-44,1.5))+stand(560,636,.78,sitting('proud',o,-8,[])+wearHat('explorer')+thing('map',400,534,1.6)+limb('M312,500 L280,540',282,552,20)+limb('M488,500 L520,540',518,552,-20)),
 };
