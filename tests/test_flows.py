@@ -16,9 +16,10 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 
 from homebase import ui
 from homebase.bot import HomebaseBot
+from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import db, points
+from homebase.core import db, events, notes, points
 
 from .conftest import ANN, BEN, TZ
 
@@ -785,3 +786,53 @@ def test_wilson_care_panel_and_dinner_nudge(run):
         await fake.command(ANN, "undo")
 
     run(scenario)
+
+
+def test_notes_tuck_in_wilson_photos_surprise_and_countdown(run):
+    async def scenario(bot, fake):
+        await fake.command(ANN, "setup")
+        await fake.command(ANN, "join")
+        alone = await fake.command(ANN, "note", text="hi")
+        assert alone.ephemeral and "/join" in alone.text
+        await fake.command(ANN, "join", partner=BEN)
+
+        now = await fake.command(ANN, "note", text="love you @everyone")
+        posted = fake.in_channel("home")[-1]
+        assert now.ephemeral and posted["content"] == f"<@{BEN}>" and "trots" in posted["embeds"][0]["title"]
+        held = await fake.command(ANN, "note", text="good luck today", when="tomorrow")
+        assert held.ephemeral and fake.in_channel("home")[-1] is posted
+        opened = await fake._send(3, BEN, {"custom_id": NoteButton().item.custom_id, "component_type": 2},
+                                  message={**posted, "components": [{"type": 1, "components": [NoteButton().item.to_component_dict()]}]})
+        await fake.submit(BEN, opened, "coffee is on", "tomorrow")
+
+        await fake.command(ANN, "photo add", picture="a.png", wilson=True)
+        shown = await fake.command(BEN, "photo wilson")
+        assert shown.messages[-1]["embeds"][0]["image"]["url"]
+
+        await fake.command(ANN, "meal surprise")
+        recipe = await fake.command(ANN, "meal recipe_add")
+        await fake.submit(ANN, recipe, "Tacos", "shells", "")
+        pick = await fake.command(ANN, "meal surprise")
+        await fake.click(BEN, pick.messages[-1], "Pick again")
+        await fake.click(BEN, pick.messages[-1], "Plan it tonight")
+        assert "Tonight's dinner" in pick.messages[-1]["content"]
+
+        await fake.command(ANN, "event add", title="Japan trip", day="2027-01-25", countdown=True)
+        assert "⏳ Japan trip in 12 days" in events.summary(bot.conn, bot.today())
+
+        cog = bot.get_cog("Notes")
+        await cog.tuck_in(bot.today())
+        assert "1 new photo" in fake.in_channel("home")[-1]["embeds"][0]["description"]
+
+        morning = datetime(2027, 1, 14, 8, 0, tzinfo=TZ)
+        fake.clock[0], fake.fail_posts = morning, True
+        bot.jobs = [j for j in bot.jobs if j.name == "digest"]
+        await bot.run_due_jobs(morning)
+        assert len(notes.due(bot.conn, bot.today())) == 2
+        fake.fail_posts = False
+        await bot.run_due_jobs(morning + timedelta(minutes=1))
+        digest = fake.in_channel("home")[-1]["embeds"][0]
+        assert [f["value"] for f in digest["fields"][:2]] == ["good luck today", "coffee is on"]
+        assert digest["image"]["url"] and not notes.due(bot.conn, bot.today())
+
+    run(scenario, expected=("could not post", "job digest failed"))

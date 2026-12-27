@@ -93,29 +93,29 @@ class Events(commands.Cog):
         return ui.choices([(label, value) for _, label, value in sorted(pairs)], current)
 
     async def create(self, interaction: discord.Interaction, title: str, first: date, at: str | None, rule: str, *,
-                     minutes: int = 60, location: str = "", quiet: bool = False) -> str:
+                     minutes: int = 60, location: str = "", quiet: bool = False, countdown: bool = False) -> str:
         """Add an event and copy it to Discord. Defers the interaction once the input is known to be good."""
         event_id = events.add(self.bot.conn, title, first, self.bot.today(), at=at, minutes=minutes, location=location,
-                              rule=rule, user_id=interaction.user.id)
+                              rule=rule, user_id=interaction.user.id, countdown=countdown)
         await interaction.response.defer(ephemeral=quiet, thinking=quiet)
         await self.mirror(event_id)
         self.bot.refresh_dashboard()
         row = events.get(self.bot.conn, event_id)
         repeat = "" if row["rule"] == "once" else f", {recur.describe(row['rule'])}"
         line = discord.utils.escape_markdown(events.describe_line(row))
-        return f"📅 Added: {_day(date.fromisoformat(row['date']))}{repeat}, {line}"
+        return f"📅 Added: {_day(date.fromisoformat(row['date']))}{repeat}, {line}" + ("\n⏳ I'll count down the days." if countdown else "")
 
     @group.command(name="add", description="Add an event")
     @app_commands.describe(day="today, friday, 1/15 or 2027-01-15", time="Like 7pm or 19:00. Leave empty for all day",
-                           minutes="How long (default 60)")
+                           minutes="How long (default 60)", countdown="Show the days left on the dashboard?")
     @app_commands.choices(repeats=[app_commands.Choice(name=r, value=r) for r in events.REPEATS])
     async def add(self, interaction: discord.Interaction, title: app_commands.Range[str, 1, 100],
                   day: app_commands.Range[str, 1, 20], time: app_commands.Range[str, 1, 10] | None = None,
                   minutes: app_commands.Range[int, 1, 1440] = 60, location: app_commands.Range[str, 1, 100] | None = None,
-                  repeats: str = "once"):
+                  repeats: str = "once", countdown: bool = False):
         first = ui.parse_day(day, self.bot.today())
         text = await self.create(interaction, title, first, time, events.rule_for(repeats, first),
-                                 minutes=minutes, location=location or "")
+                                 minutes=minutes, location=location or "", countdown=countdown)
         await interaction.followup.send(text)
 
     @group.command(name="agenda", description="What's coming up")

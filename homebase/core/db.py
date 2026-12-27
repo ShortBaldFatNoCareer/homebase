@@ -88,7 +88,13 @@ CREATE TABLE wilson_care (
   at TEXT NOT NULL, local_date TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, undone INTEGER NOT NULL DEFAULT 0)
 """
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA]  # append new scripts; never edit a released one
+COZY_SCHEMA = """
+CREATE TABLE notes (id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, text TEXT NOT NULL, deliver_on TEXT, delivered INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+ALTER TABLE photos ADD COLUMN wilson INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE events ADD COLUMN countdown INTEGER NOT NULL DEFAULT 0
+"""
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

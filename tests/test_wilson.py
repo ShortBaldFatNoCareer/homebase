@@ -82,7 +82,7 @@ def test_outfits_are_household_owned_and_worn_one_at_a_time(conn, now):
 
 
 def test_lines_and_pictures_are_complete():
-    kinds = {"chore", "workout", "meal", "project", "reward", "morning", "recap", "treat", "pet", "walk", "fed", "groom",
+    kinds = {"chore", "workout", "meal", "project", "reward", "morning", "recap", "treat", "pet", "walk", "fed", "groom", "night",
              *(key for key, _, _ in wilson.MOODS)}
     assert set(wilson.LINES) == kinds
     for kind, options in wilson.LINES.items():

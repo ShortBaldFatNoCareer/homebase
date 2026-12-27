@@ -49,6 +49,31 @@ class RecipeModal(ui.GatedModal, title="New recipe"):
         await interaction.response.send_message(f"📖 Saved the recipe for {esc(self.name.value.strip())}.")
 
 
+class Surprise(ui.GatedView):
+    def __init__(self, bot, recipes: list):
+        super().__init__()
+        self.bot, self.recipes, self.index = bot, recipes, 0
+
+    def text(self) -> str:
+        return f"🐶 Wilson sniffs through the recipes and picks: **{esc(self.recipes[self.index]['name'])}**"
+
+    @discord.ui.button(label="Plan it tonight", style=discord.ButtonStyle.primary)
+    async def accept(self, interaction: discord.Interaction, button: discord.ui.Button):
+        today = self.bot.today()
+        old = meals.find(self.bot.conn, today, "dinner")
+        recipe = self.recipes[self.index]
+        meals.plan(self.bot.conn, today, "dinner", "", recipe["id"])
+        self.bot.refresh_dashboard()
+        self.stop()
+        was = f" (instead of {esc(old['title'])})" if old and old["title"] != recipe["name"] else ""
+        await interaction.response.edit_message(content=f"🍽️ Tonight's dinner: **{esc(recipe['name'])}**{was}", view=None)
+
+    @discord.ui.button(label="Pick again")
+    async def again(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.index = (self.index + 1) % len(self.recipes)
+        await interaction.response.edit_message(content=self.text(), view=self)
+
+
 class Meals(commands.Cog):
     meal = app_commands.Group(name="meal", description="Meal plan and recipes")
 
@@ -111,6 +136,15 @@ class Meals(commands.Cog):
         await groceries_changed(self.bot)
         text = f"🛒 Added {esc(', '.join(added))}" if added else "🛒 The ingredients are already on the list."
         await say(interaction, ui.clip(text, 2000), ephemeral=False)
+
+    @meal.command(name="surprise", description="Let Wilson pick dinner")
+    async def surprise(self, interaction: discord.Interaction):
+        recipes = meals.suggestions(self.bot.conn)
+        if not recipes:
+            await say(interaction, "Wilson has no recipes to pick from yet. Save one with /meal recipe_add.")
+            return
+        view = Surprise(self.bot, recipes)
+        await say(interaction, view.text(), view=view, ephemeral=False)
 
     @meal.command(name="recipe_add", description="Save a recipe")
     async def recipe_add(self, interaction: discord.Interaction):

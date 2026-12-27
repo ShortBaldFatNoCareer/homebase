@@ -33,7 +33,7 @@ def clock_text(hhmm: str) -> str:
 
 
 def add(conn, title: str, day: date, today: date, *, at: str | None = None, minutes: int = 60, location: str = "",
-        rule: str = "once", user_id: int | None = None) -> int:
+        rule: str = "once", user_id: int | None = None, countdown: bool = False) -> int:
     title = title.strip()[:100]
     rule = recur.parse(rule, day)
     if not title:
@@ -44,9 +44,9 @@ def add(conn, title: str, day: date, today: date, *, at: str | None = None, minu
         raise UserError("That date has already passed.")
     with db.tx(conn):
         return conn.execute(
-            "INSERT INTO events(title,date,time,minutes,location,rule,created_by) VALUES(?,?,?,?,?,?,?)",
+            "INSERT INTO events(title,date,time,minutes,location,rule,created_by,countdown) VALUES(?,?,?,?,?,?,?,?)",
             (title, recur.on_or_after(rule, day).isoformat(), parse_time(at) if at else None, minutes,
-             location.strip()[:100], rule, user_id)).lastrowid
+             location.strip()[:100], rule, user_id, countdown)).lastrowid
 
 
 def get(conn, event_id: int):
@@ -114,7 +114,19 @@ def describe_line(row) -> str:
 
 def summary(conn, today: date) -> list[str]:
     out = [f"📅 {describe_line(r)}" for r in on_day(conn, today)]
-    return out + [f"📅 Tomorrow: {describe_line(r)}" for r in on_day(conn, today + timedelta(days=1))]
+    out += [f"📅 Tomorrow: {describe_line(r)}" for r in on_day(conn, today + timedelta(days=1))]
+    return out + [f"⏳ {title} in {days} days" for days, title in countdowns(conn, today)]
+
+
+def countdowns(conn, today: date) -> list[tuple[int, str]]:
+    """(days left, title) for countdown events after tomorrow and within a year, soonest first."""
+    out = []
+    for row in active(conn):
+        if row["countdown"]:
+            days = next((n for n in range(366) if _falls_on(row, today + timedelta(days=n))), 0)
+            if days > 1:  # today and tomorrow have their own lines
+                out.append((days, row["title"]))
+    return sorted(out)
 
 
 def due_reminders(conn, now: datetime) -> list[tuple]:
