@@ -2,8 +2,10 @@
 export const W='#fbf7ef',WS='#ddd3c5',WL='#b9ab9a', D='#34302f',DS='#6b6260',DL='#1d1a1a', T='#e2d3bf',TS='#b89470',TL='#a08565', G='#b5a89c', K='#171211', P='#f0919d';
 export const path=(d,f,s,sw=5)=>`<path d="${d}" fill="${f}" stroke="${s}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round"/>`;
 export const hair=(arr,c,sw=5,o=1)=>arr.map(d=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${sw}" stroke-linecap="round" opacity="${o}"/>`).join('');
-// His patches, from photos: black flanks behind white shoulders, a white streak over his back between them and a black
-// rump that runs onto the thighs and the start of his tail. Neck, chest, belly and feet are white. fur() gives a patch a tufty edge.
+// His patches, from photos. Neck, shoulders, chest, belly and feet are white; rump, thighs and the start of his tail are black.
+// His left side has a black flank patch, with a white streak over the back between it and the rump and a white tuft at the hip.
+// His right side is one long black patch, with white only along the front of the spine and up the front of the thigh.
+// Facing you, his right side is on the left of the picture. fur() gives a patch a tufty edge.
 const fur=pts=>{const turn=pts.reduce((n,[x,y],i)=>{const [u,v]=pts[(i+1)%pts.length];return n+x*v-u*y;},0),a=turn>0?-6:6;let d=`M${pts[0]}`;for(let i=1;i<pts.length;i++){const [x,y]=pts[i-1],[u,v]=pts[i],n=Math.hypot(u-x,v-y);d+=` Q${((x+u)/2+(v-y)/n*a).toFixed(1)},${((y+v)/2-(u-x)/n*a).toFixed(1)} ${u},${v}`;}return `<path d="${d}Z" fill="${D}"/>`;};
 // His ears grow from the top corners of the head, fold over and hang along the cheeks in wavy strands.
 // Fill and crown have no line between them; only the outer edge, the tips and a soft inner fold are drawn.
@@ -132,8 +134,8 @@ export const tail=r=>`<g transform="translate(540,560) rotate(${r})">`+patch('M-
 const TORSO='M318,372 C276,412 262,452 268,486 C254,498 258,520 248,540 C256,556 246,574 252,592 C262,622 300,640 400,642 C500,640 540,622 550,590 C556,572 546,556 552,538 C544,520 546,500 532,486 C538,452 524,412 482,372Z';
 // legs: which front legs stand on the ground, 344 and 456. Lift one to hold something with limb().
 export function sit(o,legs=[344,456]){let c='t'+(uid++);
- let g=path(TORSO,W,WL)+`<clipPath id="${c}"><path d="${TORSO}"/></clipPath><g clip-path="url(#${c})">`+fur([[200,470],[268,468],[288,490],[280,506],[302,530],[290,546],[308,572],[294,586],[306,608],[284,626],[200,640]])
-  +fur([[600,462],[532,462],[512,486],[522,502],[500,526],[526,538],[530,554],[506,574],[514,592],[494,610],[516,630],[600,650]])+hair(['M258,500 C262,524 260,548 264,574','M546,492 C542,502 542,512 544,522','M540,584 C532,594 530,604 532,614'],DS)+`</g>`
+ let g=path(TORSO,W,WL)+`<clipPath id="${c}"><path d="${TORSO}"/></clipPath><g clip-path="url(#${c})">`+fur([[200,470],[264,476],[284,488],[288,510],[304,530],[300,552],[312,574],[302,592],[306,612],[284,628],[200,640]])
+  +fur([[600,450],[526,452],[510,470],[514,490],[498,510],[508,528],[526,538],[535,547],[532,560],[512,568],[508,584],[494,604],[516,630],[600,650]])+hair(['M258,500 C262,524 260,548 264,574','M546,492 C542,502 542,512 544,522','M540,584 C532,594 530,604 532,614'],DS)+`</g>`
  +hair(['M356,470 q-14,16 -4,34 q8,14 -4,30','M400,500 q-14,16 -4,34 q8,14 -4,30','M444,470 q-14,16 -4,34 q8,14 -4,30'],WS);
  if(o==='sweater'){const d='M318,372 C274,414 256,470 250,556 Q400,606 550,556 C544,470 526,414 482,372Z',k='s'+(uid++);g+=`<clipPath id="${k}"><path d="${d}"/></clipPath>`+path(d,'#3fa37c','#2b7a5b',6)+`<g clip-path="url(#${k})">${zig(236,560,[450,498])}<path d="M244,566 Q400,616 556,566" fill="none" stroke="#2b7a5b" stroke-width="24"/></g>`;}
  // front legs
@@ -169,20 +171,26 @@ export function nap(m,o){ // curled up on his side, chin on the floor
  +limb('M424,590 L404,630',402,644)
  +`<g transform="translate(-86,222) scale(.9) rotate(-5 400 260)">${o==='bowtie'?`<g transform="translate(40,26) scale(.9)">${neck(o)}</g>`:''}${head(m,o,{nap:true})}</g>`;}
 export function loaf(m,o,face){ // lying down facing you, front paws out
- return `<g transform="translate(34,-2)">${tail(18)}</g>`+patch('M186,610 C170,480 262,410 400,410 C538,410 630,480 614,610 C606,664 194,664 186,610Z',fur([[120,462],[222,462],[246,486],[236,504],[256,526],[240,542],[250,564],[228,578],[232,598],[240,622],[222,680],[120,690]])
-  +fur([[680,454],[578,460],[552,486],[564,502],[544,526],[576,540],[578,556],[556,574],[570,590],[556,610],[590,628],[590,680],[680,680]])+hair(['M212,496 C204,516 202,540 204,562','M596,486 C600,498 602,510 602,520','M598,574 C602,586 602,598 600,612'],DS))
+ return `<g transform="translate(34,-2)">${tail(18)}</g>`+patch('M186,610 C170,480 262,410 400,410 C538,410 630,480 614,610 C606,664 194,664 186,610Z',fur([[120,466],[224,470],[244,488],[246,508],[260,526],[252,546],[256,566],[238,582],[240,602],[240,622],[222,680],[120,690]])
+  +fur([[680,454],[578,460],[550,482],[556,502],[542,520],[564,534],[578,545],[575,560],[558,568],[556,584],[570,590],[556,610],[590,628],[590,680],[680,680]])+hair(['M212,496 C204,516 202,540 204,562','M596,486 C600,498 602,510 602,520','M598,574 C602,586 602,598 600,612'],DS))
  +hair(['M236,572 q22,24 14,58','M564,572 q-22,24 -14,58'],WS)
  +(o==='sweater'?jumper('M250,446 C330,396 470,396 550,446 C566,520 560,590 548,650 L252,650 C240,590 234,520 250,446Z',210,600,[560,606]):'')
  +path('M560,652 C560,622 604,612 626,634 C640,650 630,668 606,668 C580,670 562,668 560,652Z',G,'#75655b')
  +`<g transform="translate(0,112)"><g transform="translate(${o==='bowtie'?'0,0':'60,60) scale(.85'})">${neck(o)}</g></g>`
  +limb('M246,612 C262,646 296,660 330,662',342,664,4)+limb('M554,612 C538,646 504,660 470,662',458,664,-4)+`<g transform="translate(0,112)">${head(m,o,face)}</g>`;}
-const THIGH=fur([[612,512],[614,482],[634,462],[668,458],[692,478],[700,506],[722,534],[712,546],[712,562],[694,566],[684,580],[666,570],[646,576],[636,562],[618,566],[606,548]])+hair(['M664,496 C670,514 678,526 688,536'],DS);
+const SIDES={ // body and thigh, both drawn facing left
+ left:[fur([[574,330],[590,380],[580,398],[586,424],[574,444],[576,470],[552,456],[526,436],[512,434],[490,414],[474,420],[452,418],[450,444],[440,466],[444,494],[438,516],[450,540],[474,544],[496,558],[522,554],[546,564],[572,556],[590,562],[596,538],[610,524],[610,502],[640,496],[690,600],[760,600],[760,330]])+hair(['M482,452 C474,476 476,500 486,518','M604,402 C634,408 656,422 672,446','M588,440 C600,448 608,460 611,474'],DS),
+  fur([[612,502],[616,474],[644,456],[672,456],[692,478],[700,506],[722,534],[712,546],[708,562],[690,560],[678,568],[672,548],[656,538],[654,520],[634,508]])+hair(['M664,496 C670,514 678,526 688,536'],DS)],
+ right:[fur([[536,330],[532,380],[508,388],[494,404],[472,408],[456,426],[438,432],[436,454],[424,474],[430,498],[422,522],[438,538],[444,556],[468,554],[490,570],[514,560],[538,572],[562,560],[580,564],[582,540],[590,520],[606,500],[640,496],[690,600],[760,600],[760,330]])+hair(['M468,446 C458,472 460,500 470,522','M548,404 C530,436 526,476 534,512','M610,400 C640,410 660,424 676,450'],DS),
+  fur([[612,502],[616,474],[644,456],[672,456],[692,478],[700,506],[722,534],[712,546],[708,562],[690,560],[678,568],[672,548],[656,538],[654,520],[634,508]])+hair(['M672,492 C676,510 684,524 694,534'],DS)]};
 // gait: how far his legs have swung in from a full stretch, in degrees
-export function run(m,o,{gait=0,...face}={}){ // full gallop to the left
+export function run(m,o,{gait=0,right=false,...face}={}){ // full gallop to the left, or to the right showing his right side
+ const side=SIDES[right?'right':'left'];
  const front=t=>`<g transform="rotate(${-gait} 370 500)">${t}</g>`,hind=t=>`<g transform="rotate(${gait} 650 490)">${t}</g>`;
- return `<g transform="translate(128,-134)">${tail(-2)}</g>`+front(limb('M420,540 C410,580 380,606 340,618',326,624,20,true))+hind(limb('M610,520 C620,574 650,606 700,612',716,614,-22,true))
- +patch('M250,400 C350,362 560,372 650,404 C716,430 722,510 680,550 C620,584 470,590 390,582 C290,572 226,490 250,400Z',fur([[574,330],[590,380],[580,398],[586,424],[574,444],[576,470],[552,456],[526,436],[512,434],[490,414],[474,420],[452,418],[450,444],[440,466],[444,494],[438,516],[450,540],[474,544],[496,558],[522,554],[546,564],[572,556],[596,562],[616,546],[640,600],[760,600],[760,330]])+hair(['M482,452 C474,476 476,500 486,518','M604,402 C634,408 656,422 672,446','M590,452 C612,466 624,490 624,514'],DS))
+ const dog=`<g transform="translate(128,-134)">${tail(-2)}</g>`+front(limb('M420,540 C410,580 380,606 340,618',326,624,20,true))+hind(limb('M610,520 C620,574 650,606 700,612',716,614,-22,true))
+ +patch('M250,400 C350,362 560,372 650,404 C716,430 722,510 680,550 C620,584 470,590 390,582 C290,572 226,490 250,400Z',side[0])
  +path('M236,300 L396,300 C404,350 420,376 440,392 L262,470 C238,440 232,380 236,300Z',W,'none',0)
  +(o==='sweater'?jumper('M250,400 C340,364 480,360 556,374 Q612,480 560,585 C500,590 450,590 390,584 C290,574 226,490 250,400Z',200,620,[410,460,510])+st('M556,376 Q612,480 560,583','#2b7a5b',22):'')
- +front(limb('M350,520 C330,560 290,574 250,574',234,578,18)+(o==='sweater'?`<path d="M352,512 C338,546 316,562 288,570" fill="none" stroke="#2b7a5b" stroke-width="76"/><path d="M354,508 C340,542 322,554 304,561" fill="none" stroke="#3fa37c" stroke-width="66"/><circle cx="354" cy="506" r="38" fill="#3fa37c"/>${st('M330,508 l14,17 l16,-17 l16,17','#ffd98a',9)}`:''))+hind(limb('M656,500 C676,552 716,570 772,564',788,562,-32)+THIGH)
- +`<g transform="translate(${o==='bowtie'?'-96,0':'-24,60) scale(.85'})">${neck(o)}</g><g transform="translate(-96,0)">${head(m,o,{turn:-15,look:[-5,1],...face})}</g>`;}
+ +front(limb('M350,520 C330,560 290,574 250,574',234,578,18)+(o==='sweater'?`<path d="M352,512 C338,546 316,562 288,570" fill="none" stroke="#2b7a5b" stroke-width="76"/><path d="M354,508 C340,542 322,554 304,561" fill="none" stroke="#3fa37c" stroke-width="66"/><circle cx="354" cy="506" r="38" fill="#3fa37c"/>${st('M330,508 l14,17 l16,-17 l16,17','#ffd98a',9)}`:''))+hind(limb('M656,500 C676,552 716,570 772,564',788,562,-32)+side[1])
+ +`<g transform="translate(${o==='bowtie'?'-96,0':'-24,60) scale(.85'})">${neck(o)}</g><g transform="translate(-96,0)">${head(m,o,{turn:-15,look:[-5,1],...face})}</g>`;
+ return right?flip(dog):dog;}

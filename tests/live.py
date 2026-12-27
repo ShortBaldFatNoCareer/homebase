@@ -376,7 +376,8 @@ async def rewards_room(bot, live):
     await live.click(ANN, asked, "Yes")
     await live.submit(ANN, await live.click(ANN, board, "Shared goal"), "Trip test", "500")
     await bot.get_cog("Rewards").refresh()
-    assert [a["filename"] for a in board["attachments"]] == ["rewards.png", "goal.png"]
+    shows = [i["items"][0]["media"] for i in nested(board["components"]) if i["type"] == 12]
+    assert len(shows) == 2 and all(media.get("width") for media in shows), "the goal picture isn't in the rewards room"
     await live.command(ANN, "store goal_cancel")
 
 
