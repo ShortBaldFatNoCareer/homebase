@@ -10,7 +10,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 
 from .config import Config
-from .core import clock, db
+from .core import clock, db, fresh_start
 from .core.errors import UserError
 
 log = logging.getLogger("homebase")
@@ -208,6 +208,12 @@ class HomebaseBot(commands.Bot):
 
     async def on_ready(self) -> None:
         log.info("signed in as %s", self.user)
-        if self.get_guild(self.cfg.guild_id) is None:
+        guild = self.get_guild(self.cfg.guild_id)
+        if guild is None:
             log.error("I'm not in the server with id %s. Check GUILD_ID and the invite link.", self.cfg.guild_id)
+        else:
+            try:
+                fresh_start.run(self.conn, self.cfg.db_path, guild.owner_id)
+            except Exception:
+                log.exception("the fresh start failed")
         self.refresh_dashboard()
