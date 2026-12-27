@@ -199,7 +199,11 @@ class HomebaseBot(commands.Bot):
         await self.load_cogs()
         guild = discord.Object(self.cfg.guild_id)
         self.tree.copy_global_to(guild=guild)
-        await self.tree.sync(guild=guild)
+        try:
+            await self.tree.sync(guild=guild)
+        except (discord.Forbidden, discord.NotFound):
+            raise SystemExit(f"I can't reach the server with id {guild.id}. Check GUILD_ID, "
+                             "and invite the bot with the link in README step 2.") from None
         self.ticker.start()
 
     async def on_ready(self) -> None:

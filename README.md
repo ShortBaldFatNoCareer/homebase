@@ -42,9 +42,9 @@ No need to remember commands: tap **➕ Add** to put something in and **❓ Help
 
 | | |
 |---|---|
-| Finish a chore | tap it in #dashboard, or `/chore done` |
+| Finish a chore | tap it in #🐾・wilsons-spot, or `/chore done` |
 | Plan and cook | `/meal plan`, `/meal cooked`, `/meal shop` |
-| Shopping | tap items in #groceries, or `/grocery add milk, eggs, 2 bread` |
+| Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | the dashboard button, or `/fit log` |
 | Bills | `/bill add`, `/bill paid`, `/bill chart` |
 | Calendar | `/event add`, `/event agenda`, `/event export` |
