@@ -10,7 +10,7 @@ in one server, with points, levels, streaks, a reward store and graphs. Wilson t
 **1. Create the bot**
 1. Go to https://discord.com/developers/applications and press **New Application**.
 2. **Installation**: set the install link to **None** and save. **Bot**: turn **Public Bot** off. Name it Wilson and use `docs/wilson_avatar.png` as its picture.
-3. **Bot**: press **Reset Token** and copy it. Treat it like a password: it goes in `.env` and nowhere else.
+3. **Bot**: press **Reset Token** and copy it. Treat it like a password: it goes only in `.env` or in GitHub's secrets.
 4. **General Information**: copy the **Application ID**.
 
 **2. Invite it.** Put your Application ID in this link and open it:
@@ -21,7 +21,8 @@ https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+app
 
 **3. Get your server's id.** In Discord: Settings > Advanced > turn on **Developer Mode**. Then right-click the server > **Copy Server ID**.
 
-**4. Run it** on a machine that stays on (a small VPS, a home server or a Raspberry Pi):
+**4. Run it** on a machine that stays on. To host it for free, follow [Host it on Railway](#host-it-on-railway), then go to step 5.
+For your own server or Raspberry Pi:
 
 ```
 git clone https://github.com/ShortBaldFatNoCareer/homebase && cd homebase
@@ -42,9 +43,9 @@ No need to remember commands: tap **➕ Add** to put something in and **❓ Help
 
 | | |
 |---|---|
-| Finish a chore | tap it in #dashboard, or `/chore done` |
+| Finish a chore | tap it in #🐾・wilsons-spot, or `/chore done` |
 | Plan and cook | `/meal plan`, `/meal cooked`, `/meal shop` |
-| Shopping | tap items in #groceries, or `/grocery add milk, eggs, 2 bread` |
+| Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | the dashboard button, or `/fit log` |
 | Bills | `/bill add`, `/bill paid`, `/bill chart` |
 | Calendar | `/event add`, `/event agenda`, `/event export` |
@@ -78,6 +79,26 @@ computer can read them, along with everything else. `/fit delete_weight` removes
 
 The bot copies its database to `backups/` next to it every night and keeps 14. To restore, stop the bot, replace `homebase.db`
 with a backup (delete `homebase.db-wal` and `homebase.db-shm` if present) and start it again. Photos live in Discord, not in the backup.
+
+## Host it on Railway
+
+`.railway/railway.ts` defines the service and its disk, and the **deploy** workflow in GitHub Actions applies it and sends the bot.
+Railway's [Free plan](https://docs.railway.com/pricing/free-plan) includes $5 of usage a month without a card, and stops the bot if that runs out.
+
+1. Sign in to [Railway](https://railway.com) with GitHub.
+2. In the GitHub repository, open **Settings** > **Secrets and variables** > **Actions** and add these secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `RAILWAY_API_TOKEN` | A token from [Railway's tokens page](https://railway.com/account/tokens), with **No workspace** selected |
+   | `DISCORD_TOKEN` | Your bot token |
+   | `GUILD_ID` | Your server id |
+
+3. If you don't live in New York time, change `TIMEZONE` in `.railway/railway.ts`.
+4. Open **Actions** > **deploy** > **Run workflow**. Run it again to install a new version.
+5. New accounts start with a 30-day trial. When it ends, choose the Free plan in Railway and run the workflow again. If you don't, Railway deletes the disk 30 days later.
+
+The bot's log is in Railway, under the **wilson** service.
 
 ## Development
 

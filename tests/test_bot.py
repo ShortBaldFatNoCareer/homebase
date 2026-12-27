@@ -4,6 +4,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import discord
+import pytest
 
 from homebase.bot import HomebaseBot
 from homebase.config import Config
@@ -74,5 +75,20 @@ def test_gate(conn):
         assert not await bot.allowed(who(ANN, 2))
         assert not await bot.allowed(who(5, 1))
         assert len(replies) == 2 and all(r["ephemeral"] for r in replies)
+
+    asyncio.run(main())
+
+
+def test_wrong_server_id_explains_itself(conn, monkeypatch):
+    async def main():
+        bot = make(conn)
+
+        async def refuse(**kwargs):
+            raise discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), {"code": 50001, "message": "Missing Access"})
+
+        monkeypatch.setattr(bot.tree, "sync", refuse)
+        await bot._async_setup_hook()
+        with pytest.raises(SystemExit, match="Check GUILD_ID"):
+            await bot.setup_hook()
 
     asyncio.run(main())

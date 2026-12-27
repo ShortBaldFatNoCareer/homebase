@@ -8,6 +8,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - `homebase/cogs/`: the thin Discord layer. A new cog must be added to `COGS` in `homebase/bot.py`.
 - `homebase/ui.py`: shared buttons, views and modals. Always use these, so the members-only check applies.
 - `homebase/charts.py`: graphs. `homebase/assets/wilson/`: his pictures, all drawn by `tools/draw_wilson.mjs` from the parts in `tools/wilson.mjs` (him) and `tools/props.mjs` (things). Edit the scripts, never the PNGs.
+- `.railway/railway.ts`: the hosting, as code. `.github/workflows/deploy.yml` applies it and sends the bot. The workflow's log is public, so never print a secret or the bot's log.
 
 ## Rules that prevent real bugs
 - Writes go through `db.tx`. Never `await` inside one.
@@ -24,6 +25,15 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - Kind: no ranking the two people, no guilt, no lost points for missed chores.
 - Wilson is a small black and white dog with a white blaze, long black ears, a pale scruffy muzzle, a feathery white tail and a bandana for every season.
   He is never sad, hungry, sick or disappointed. On a slow day he naps.
+
+## Development workflow: pstack
+For every change to code or tests, follow [pstack](https://github.com/cursor/plugins/tree/main/pstack)'s `poteto-mode` without being asked. Skip it for questions and docs-only edits.
+1. Cloud sessions start without it, so run this from the repo root first. It is safe to repeat:
+   `claude plugin marketplace add cursor/plugins && claude plugin install pstack@cursor-plugins --scope project`
+2. Read `~/.claude/plugins/cache/cursor-plugins/pstack/<newest version>/skills/poteto-mode/SKILL.md` and the Claude Code adapter it links to, then follow the playbook that fits. Read the files: the `Skill` tool refuses most pstack skills.
+3. If the `pstack:` agents are not loaded yet, use a `general-purpose` agent and tell it to read the matching file in pstack's `agents/` folder.
+
+The person's instructions and this file win over pstack, including on when to ask first, how PRs merge and what stays private.
 
 ## Working here
 - `pip install -r requirements-dev.txt`, then `python -m pytest -q`. `tests/test_flows.py` drives real discord.py against a fake Discord: add each new flow there.
