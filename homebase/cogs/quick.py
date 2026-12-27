@@ -49,17 +49,17 @@ class QuickModal(ui.GatedModal):
         try:
             await self.form.save(interaction, *values)
         except UserError as error:
-            await say(interaction, f"{error}\nWhat you typed is still here.", view=RetryView(self.form, values))
+            await say(interaction, f"{error}\nWhat you typed is still here.", view=RetryView(lambda: QuickModal(self.form, values)))
 
 
 class RetryView(ui.GatedView):
-    def __init__(self, form: Form, typed: tuple[str, ...]):
+    def __init__(self, reopen: Callable[[], ui.GatedModal]):
         super().__init__(timeout=3600)
-        self.form, self.typed = form, typed
+        self.reopen = reopen
 
     @discord.ui.button(label="Try again", emoji="✏️", style=discord.ButtonStyle.primary)
     async def retry(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.send_modal(QuickModal(self.form, self.typed))
+        await interaction.response.send_modal(self.reopen())
 
 
 def whole_number(text: str, default: int) -> int:
@@ -313,7 +313,7 @@ class PlanDinnerButton(ui.GatedButton, template=r"hb:quick:dinner"):
         await interaction.response.send_modal(QuickModal(FORMS["dinner"]))
 
 
-# key: (emoji, title, text). {guide}, {home}, {dashboard}, {calendar}, {bills}, {rewards}, {groceries}, {photos} become channel mentions.
+# key: (emoji, title, text). {guide}, {home}, {dashboard}, {calendar}, {bills}, {rewards}, {fitness}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
               "• {guide} shows you around.\n"
@@ -334,10 +334,14 @@ TOPICS = {
               "• Stuck? **☰ More** > Wilson picks dinner, from your saved recipes.\n"
               "• Add shopping with **➕ Add** > Groceries, then tap items in {groceries} as you buy them.\n"
               "• Save recipes with `/meal recipe_add`. `/meal shop` puts their ingredients on the list."),
-    "workouts": ("💪", "Workouts",
-                 "• Tap **💪 Workout** in {dashboard}. 10 minutes or more earns points.\n"
-                 "• Pick your weekly goal with `/fit target`.\n"
-                 "• `/fit history` graphs your weeks. `/fit weight` is private to you."),
+    "workouts": ("💪", "Workouts & food",
+                 "• Pick a workout plan with **📝 My plan** in {fitness}, or write your own.\n"
+                 "• Tap **💪 Workout** there or in {dashboard}. It shows what's next in your plan, and **✅ Did it** logs it. 10 minutes or more earns points.\n"
+                 "• Done something else? **🏃 Something else** is on the same card.\n"
+                 "• Tap **🍎 Food** to write down what you had. It earns nothing and nobody keeps score.\n"
+                 "• **📈 Progress** has your graphs and your weight. Only you see them.\n"
+                 "• **👀 What I share** decides what your partner sees. Weights you lift, calories and protein are never shown.\n"
+                 "• Pick your weekly goal with `/fit target`."),
     "calendar": ("📅", "Calendar",
                  "• {calendar} shows the month and what's coming up, for both of you.\n"
                  "• Tap **➕ Add event** there. Repeats and a place are optional.\n"

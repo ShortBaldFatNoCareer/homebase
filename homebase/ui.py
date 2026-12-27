@@ -25,6 +25,7 @@ ASSETS = Path(__file__).parent / "assets"
 ART = {  # name -> (file, what it shows). For the moments that deserve one, so that they stay special.
     "allclear": ("scenes/allclear.png", "Wilson resting on a picnic blanket"),
     "bills": ("rooms/bills.png", "Bills. Wilson at his desk"),
+    "fitness": ("rooms/fitness.png", "Fitness. Wilson lifting a tiny dumbbell"),
     "goal": ("scenes/goal.png", "Wilson on a hilltop with a paw print flag"),
     "groceries": ("rooms/groceries.png", "Groceries. Wilson with the shopping"),
     "guide": ("rooms/start-here.png", "Start here. Wilson with a map, ready to show you around"),

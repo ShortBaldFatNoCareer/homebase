@@ -14,7 +14,8 @@ GUIDE = (
 
     "**I want to…**\n"
     "✅ finish a chore: tap it in {dashboard}\n"
-    "🍽️ plan dinner or log a workout: {dashboard}\n"
+    "🍽️ plan dinner: {dashboard}\n"
+    "💪 log a workout, follow a plan or write down what I ate: {fitness}\n"
     "🧾 pay a bill, or see who owes whom: {bills}\n"
     "🐾 say Wilson was fed or walked: tap **🐶 Feed or walk Wilson** in {dashboard}\n"
     "↩️ take back a chore, dinner or workout tapped by mistake: **↩️ Undo** in {dashboard}\n"
