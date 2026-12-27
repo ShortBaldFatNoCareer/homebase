@@ -50,6 +50,15 @@ const HATS={
  wizard:()=>path('M-90,14 C-62,-50 -40,-100 -14,-128 C8,-150 48,-142 70,-114 C48,-122 36,-112 38,-92 C44,-58 66,-24 90,14Z','#4b3fa8','#2c2470',6)+star('#ffd34d')(-26,-34,.95)+star('#ffd34d')(26,-66,.7)+star('#fff3c4')(40,-14,.55)+star('#fff3c4')(-2,-98,.5)+path('M-92,-8 Q0,18 92,-8 L96,14 Q0,38 -96,14Z','#ffd34d','#c98d12',5)+path('M-168,20 C-140,0 -110,10 -94,8 Q0,32 94,8 C110,10 140,0 168,20 C130,56 60,54 0,54 C-60,54 -130,56 -168,20Z','#5a4cc0','#2c2470',6),
  pirate:()=>path('M-164,26 C-150,-20 -110,-84 0,-100 C110,-84 150,-20 164,26 C120,8 60,20 0,28 C-60,20 -120,8 -164,26Z','#2f4a86','#1b2c55',6)+st('M-150,14 C-132,-24 -96,-72 0,-86 C96,-72 132,-24 150,14','#ffd34d',7)+[45,-45].map(a=>`<g transform="translate(0,-28) rotate(${a}) scale(.36)">${bone}</g>`).join('')+`<g transform="translate(0,-30)"><path d="M-19,-4 a19,17 0 0 1 38,0 q0,10 -8,12 v8 h-22 v-8 q-8,-2 -8,-12Z" fill="#fff"/><circle cx="-7" cy="-2" r="4.5" fill="#1b2c55"/><circle cx="7" cy="-2" r="4.5" fill="#1b2c55"/></g>`,
 };
+// working hats, only for scenes
+Object.assign(HATS,{
+ chef:()=>path('M-80,-8 C-140,-24 -130,-104 -72,-98 C-54,-148 54,-148 72,-98 C130,-104 140,-24 80,-8Z','#fff','#b9ab9a',6)+st('M-34,-30 L-40,-66 M0,-32 V-72 M34,-30 L40,-66','#ddd3c5',5)+path('M-86,-14 Q0,10 86,-14 L88,26 Q0,50 -88,26Z','#fff','#b9ab9a',6),
+ hardhat:()=>path('M-112,24 C-116,-92 116,-92 112,24Z','#ffc83d','#b9800f',6)+path('M-20,-64 Q0,-72 20,-64 L24,20 H-24Z','#ffe08a','#b9800f',5)+path('M-140,18 Q0,-14 140,18 Q148,40 132,44 Q0,14 -132,44 Q-148,40 -140,18Z','#ffb71f','#b9800f',6),
+ explorer:()=>path('M-92,10 C-96,-84 96,-84 92,10Z','#d9bd8a','#8a6a3a',6)+path('M-94,-16 Q0,8 94,-16 L94,10 Q0,32 -94,10Z','#8a5a38','none',0)+path('M-156,22 Q0,-16 156,22 Q150,54 116,48 Q0,24 -116,48 Q-150,54 -156,22Z','#e8d0a2','#8a6a3a',6),
+ sweatband:()=>path('M-112,30 Q0,-22 112,30 L118,64 Q0,14 -118,64Z','#e5564f','#a5322f',5)+st('M-112,48 Q0,-4 112,48','#fff',7),
+});
+export const wearHat=o=>`<g transform="translate(400,124)">${HATS[o]()}</g>`;
+export const glasses='<g fill="#fff" fill-opacity=".18" stroke="#5a3a6b" stroke-width="8"><circle cx="342" cy="249" r="42"/><circle cx="458" cy="249" r="42"/><path d="M384,244 q16,-10 32,0" fill="none"/></g>';
 export const bone='<path d="M-52,-13 H52 C48,-34 78,-42 84,-22 C104,-22 104,6 84,4 C92,24 62,38 52,15 H-52 C-62,38 -92,24 -84,4 C-104,6 -104,-22 -84,-22 C-78,-42 -48,-34 -52,-13Z" fill="#fff"/>';
 function hat(o){
  if(HATS[o]) return `<g transform="translate(400,124)">${HATS[o]()}</g>`;
@@ -107,19 +116,20 @@ const zig=(x0,x1,ys)=>ys.map((y,i)=>{let d=`M${x0},${y}`;for(let x=x0+18,k=0;x<=
 export const paw=(x,y)=>path(`M${x-42},${y+20} C${x-52},${y-8} ${x-34},${y-30} ${x-2},${y-30} C${x+34},${y-30} ${x+50},${y-6} ${x+42},${y+20} C${x+30},${y+30} ${x+22},${y+24} ${x+14},${y+30} C${x+4},${y+26} ${x-6},${y+26} ${x-14},${y+30} C${x-24},${y+24} ${x-34},${y+30} ${x-42},${y+20}Z`,G,'#75655b')+hair([`M${x-14},${y+2} v16`,`M${x+12},${y+2} v16`],'#75655b',4);
 export const tail=r=>`<g transform="translate(540,560) rotate(${r})">`+path('M-14,26 C36,30 62,-6 58,-64 C56,-104 84,-132 116,-126 C112,-112 124,-106 138,-104 C130,-92 140,-80 152,-72 C142,-60 146,-44 150,-32 C136,-26 134,-8 130,8 C116,8 108,24 98,36 C84,34 74,46 60,54 C36,58 0,56 -14,26Z',W,WL)+hair(['M84,-90 C92,-40 82,6 48,34','M112,-88 C120,-44 110,-6 86,20'],WS)+`</g>`;
 const TORSO='M318,372 C276,412 262,452 268,486 C254,498 258,520 248,540 C256,556 246,574 252,592 C262,622 300,640 400,642 C500,640 540,622 550,590 C556,572 546,556 552,538 C544,520 546,500 532,486 C538,452 524,412 482,372Z';
-export function sit(o){let c='t'+(uid++);
+// legs: which front legs stand on the ground, 344 and 456. Lift one to hold something with limb().
+export function sit(o,legs=[344,456]){let c='t'+(uid++);
  let g=path(TORSO,W,WL)+`<clipPath id="${c}"><path d="${TORSO}"/></clipPath><g clip-path="url(#${c})"><path d="M516,420 C486,450 478,500 490,540 C500,580 496,610 520,650 L600,650 L600,420Z" fill="${D}"/><path d="M286,430 C300,462 292,500 270,520 L230,520 L230,430Z" fill="${D}"/>`+hair(['M528,470 C514,500 516,540 526,574'],DS)+`</g>`
  +hair(['M356,470 q-14,16 -4,34 q8,14 -4,30','M400,500 q-14,16 -4,34 q8,14 -4,30','M444,470 q-14,16 -4,34 q8,14 -4,30'],WS);
  if(o==='sweater'){const d='M318,372 C274,414 256,470 250,556 Q400,606 550,556 C544,470 526,414 482,372Z',k='s'+(uid++);g+=`<clipPath id="${k}"><path d="${d}"/></clipPath>`+path(d,'#3fa37c','#2b7a5b',6)+`<g clip-path="url(#${k})">${zig(236,560,[450,498])}<path d="M244,566 Q400,616 556,566" fill="none" stroke="#2b7a5b" stroke-width="24"/></g>`;}
  // front legs
  const leg=x=>path(`M${x-34},560 C${x-42},590 ${x-34},610 ${x-38},640 L${x+38},640 C${x+34},610 ${x+42},590 ${x+34},560 C${x+16},548 ${x-16},548 ${x-34},560Z`,W,'none',0)+hair([`M${x-34},572 C${x-40},596 ${x-34},612 ${x-37},638`,`M${x+34},572 C${x+40},596 ${x+34},612 ${x+37},638`],WL);
- return g+leg(344)+leg(456)+paw(342,662)+paw(458,662);}
+ return g+legs.map(leg).join('')+paw(342,662)+paw(458,662);}
 export const ball=(x,y,r=34)=>`<g transform="translate(${x},${y})"><circle r="${r}" fill="#d6ea3a" stroke="#a3b81e" stroke-width="5"/><path d="M${-r*.75},${-r*.6} Q0,0 ${-r*.6},${r*.75} M${r*.75},${-r*.6} Q${r*.1},0 ${r*.6},${r*.75}" fill="none" stroke="#fff" stroke-width="5"/></g>`;
 const jumper=(d,x0,x1,ys,w=9)=>{const k=id();return `<clipPath id="${k}"><path d="${d}"/></clipPath>`+path(d,'#3fa37c','#2b7a5b',6)+`<g clip-path="url(#${k})">${zig(x0,x1,ys)}</g>`;};
 const patch=(outline,inside)=>{const k=id();return path(outline,W,WL)+`<clipPath id="${k}"><path d="${outline}"/></clipPath><g clip-path="url(#${k})">${inside}</g>`;};
 // a leg or arm drawn as one thick stroke, with its paw at the end
 export const limb=(d,x,y,r=0,far=false)=>`<path d="${d}" fill="none" stroke="${WL}" stroke-width="66" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${far?'#e4d9ca':W}" stroke-width="57" stroke-linecap="round"/><g transform="translate(${x},${y}) rotate(${r}) scale(.84)">${paw(0,0)}</g>`;
-export const sitting=(m,o,r=0)=>tail(r)+sit(o)+neck(o)+head(m,o);
+export const sitting=(m,o,r=0,legs)=>tail(r)+sit(o,legs)+neck(o)+head(m,o);
 export function nap(m,o){ // curled up on his side, chin on the floor
  const B='M330,470 C380,384 560,372 650,440 C704,482 716,540 690,588 C660,606 600,604 560,604 L330,600Z';
  return patch(B,`<path d="M440,380 C452,440 520,470 580,470 C640,474 660,520 640,560 C680,560 740,540 740,440 L640,360Z" fill="${D}"/>${hair(['M520,414 C560,424 610,436 646,470','M560,404 C610,414 660,440 684,486'],DS)}`)+hair(['M500,500 q30,10 40,34','M560,512 q28,12 34,36'],WS)
