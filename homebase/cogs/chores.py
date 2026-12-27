@@ -118,6 +118,34 @@ class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?
         bot.refresh_dashboard()
 
 
+class PickButton(ui.GatedButton, template=r"hb:chore:pick(?::(?P<last>\d+))?"):
+    """Pick for me. Under a pick it is Another, which remembers the chore just shown and redraws that reply."""
+
+    def __init__(self, last: int | None = None):
+        super().__init__(discord.ui.Button(label="Another" if last else "Pick for me", emoji="🎲",
+                                           custom_id=f"hb:chore:pick:{last}" if last else "hb:chore:pick"))
+        self.last = last
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["last"]) if match["last"] else None)
+
+    async def press(self, interaction):
+        bot, user_id = interaction.client, interaction.user.id
+        item = chores.pick(bot.conn, user_id, bot.today(), int(bot.now().timestamp()), self.last)
+        text, buttons = "🐶 There's nothing left to pick today. Wilson suggests the sofa.", []
+        if item:
+            text = f"🎲 Wilson picked **{escape_markdown(item['name'])}** · {item['points']} pts"
+            if item["assignee"] not in (None, user_id):
+                who = escape_markdown(db.member_name(bot.conn, item["assignee"]))
+                text = f"There's nothing left for you today. If you fancy surprising {who}:\n{text}"
+            buttons = [DoneButton(item["id"], item["rev"], "Did it"), *([] if item["only"] else [PickButton(item["id"])])]
+        if self.last:
+            await interaction.response.edit_message(content=text, view=ui.persistent(*buttons))
+        else:
+            await interaction.response.send_message(text, view=ui.persistent(*buttons), ephemeral=True)
+
+
 async def open_choices(interaction: discord.Interaction, current: str):
     bot, today = interaction.client, interaction.client.today()
     pairs = [(f"{i['name']} ({day_text(i['due'], today)})", str(i["id"])) for i in chores.listing(bot.conn, today)]
@@ -255,5 +283,5 @@ async def setup(bot):
         bot.refresh_dashboard()
 
     await bot.add_cog(Chores(bot))
-    bot.add_dynamic_items(DoneButton, UndoButton, TogetherButton)
+    bot.add_dynamic_items(DoneButton, UndoButton, TogetherButton, PickButton)
     bot.add_job("chores", time(3, 5), tidy, grace=timedelta(hours=23))

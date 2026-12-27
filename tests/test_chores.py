@@ -246,3 +246,27 @@ def test_working_ahead_only_once_a_day(conn, now):
     with pytest.raises(UserError):
         chores.complete(conn, moved["id"], moved["rev"], 1001, now)
     assert points.balance(conn, 1001) == 50
+
+
+def test_pick_walks_through_what_is_yours_then_offers_your_partners(conn, now):
+    assert chores.pick(conn, ANN, TODAY, 0) is None
+    for name, who in (("Dishes", None), ("Mop", ANN), ("Trash", BEN), ("Vacuum", None)):
+        make(conn, name, **({"assign": "person", "assignee": who} if who else {}))
+    make(conn, "Later", first_due=TODAY + DAY)
+    shown = [chores.pick(conn, ANN, TODAY, 5)]
+    while len(shown) < 4:
+        shown.append(chores.pick(conn, ANN, TODAY, 5, shown[-1]["id"]))
+    assert {i["name"] for i in shown[:3]} == {"Dishes", "Mop", "Vacuum"} and shown[3]["id"] == shown[0]["id"]
+    assert not shown[0]["only"]
+    for it in shown[:3]:
+        do(conn, it, now)
+    left = chores.pick(conn, ANN, TODAY, 5)
+    assert left["name"] == "Trash" and left["only"]
+    do(conn, left, now)
+    assert chores.pick(conn, ANN, TODAY, 5) is None
+
+
+def test_pick_is_empty_while_the_household_is_away(conn):
+    make(conn)
+    away.add(conn, None, TODAY, TODAY, TODAY)
+    assert chores.pick(conn, ANN, TODAY, 0) is None

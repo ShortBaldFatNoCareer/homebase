@@ -17,6 +17,7 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 
 from homebase import ui
 from homebase.bot import HomebaseBot
+from homebase.cogs.chores import PickButton
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
@@ -1089,5 +1090,40 @@ def test_thanks_on_care_and_workouts_but_not_on_shared_or_solo_ones(run):
             bot.conn.execute("INSERT INTO thanks VALUES(?,?,'2027-01-01')", (message, ANN))
         await fake.click(ANN, gym, "Thanks")
         assert labels(gym) == [] and "Ten thank-yous" in fake.in_channel("home")[-1]["content"]
+
+    run(scenario)
+
+
+def test_pick_for_me_offers_one_chore_and_pays_like_any_other(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await bot.post("home", "x", view=ui.persistent(PickButton()))
+        start = fake.in_channel("home")[-1]
+        assert labels(start) == ["Pick for me"]
+        assert "private household bot" in (await fake.click(STRANGER, start, "Pick for me")).text
+        empty = await fake.click(ANN, start, "Pick for me")
+        assert empty.ephemeral and "nothing left to pick" in empty.text and labels(empty.messages[-1]) == []
+
+        for name, who in (("Dishes", None), ("Mop", None), ("Trash", str(BEN))):
+            await fake.command(ANN, "chore add", name=name, schedule="daily", points=10, **({"who": who} if who else {}))
+        picked = (await fake.click(ANN, start, "Pick for me")).messages[-1]
+        first = picked["content"]
+        assert labels(picked) == ["Did it", "Another"] and "Trash" not in first and "10 pts" in first
+        await fake.click(ANN, picked, "Another")
+        assert picked["content"] != first and "Trash" not in picked["content"] and survives_a_restart(bot, picked)
+        again = copy.deepcopy(picked)
+        await fake.click(ANN, picked, "Did it")
+        done, = [m for m in fake.in_channel("home") if "Ann did" in m["content"]]
+        assert labels(done) == ["Thanks", "Undo", "We did it together"] and points.balance(bot.conn, ANN) == 10
+        assert "already taken care of" in (await fake.click(ANN, again, "Did it")).text and points.balance(bot.conn, ANN) == 10
+
+        await fake.click(ANN, picked, "Another")
+        assert picked["content"] == first and labels(picked) == ["Did it"]
+        await fake.click(ANN, picked, "Did it")
+        last = (await fake.click(ANN, start, "Pick for me")).messages[-1]
+        assert "nothing left for you today" in last["content"] and "surprising Ben" in last["content"] and "Trash" in last["content"]
+        await fake.click(ANN, last, "Did it")
+        assert points.balance(bot.conn, ANN) == 30
+        assert "nothing left to pick" in (await fake.click(ANN, start, "Pick for me")).text
 
     run(scenario)
