@@ -244,7 +244,7 @@ class FakeDiscord:
                 return None
             return self.messages[mid]
         if (method, path) == ("GET", "/channels/{channel_id}/messages"):
-            return [m for m in reversed(self.messages.values()) if m["channel_id"] == url[2].split("?")[0]]
+            return [m for m in reversed(self.messages.values()) if m["channel_id"] == url[2].split("?")[0] and not m["flags"] & 64]
         if (method, path) == ("PUT", "/channels/{channel_id}/messages/pins/{message_id}"):
             self.messages[int(url[-1])]["pinned"] = True
             self.store(url[2], {}, [])["type"] = 6  # Discord's own notice about the pin
@@ -533,11 +533,14 @@ def test_chore_add_done_together_undo(run):
         dishes = next(c for c in await fake.suggest(ANN, "chore done", "chore") if "Dishes" in c["name"])
         reply = await fake.command(ANN, "chore done", chore=dishes["value"])
         assert reply.ephemeral
-        posted = next(m for m in fake.in_channel("home") if "did **Dishes**" in m["content"])
-        await fake.click(BEN, posted, "together")
+        private, post = reply.messages[-1], fake.in_channel("home")[-2]  # a badge came after it
+        assert "Next: tomorrow" in private["content"] and "Next:" not in post["content"]
+        await fake.click(ANN, private, "together")
         assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 10
-        await fake.click(BEN, posted, "Undo")
-        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 0 and "undid" in posted["content"]
+        assert "Ann & Ben did **Dishes** together" in private["content"] and "Ann & Ben did **Dishes** together" in post["content"]
+        await fake.click(ANN, private, "Undo")
+        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 0 and "undid" in private["content"]
+        assert "Dishes** together" not in post["content"]
         await bot.get_cog("Dashboard").refresh()
         dashboard = fake.in_channel("dashboard")[0]
         pressed = await fake.click(BEN, dashboard, "Trash")
@@ -945,21 +948,20 @@ def test_cooked_button_pays_once_and_undo_checks_the_version(run):
         board = await redraw(bot, fake)
         assert "private household bot" in (await fake.click(STRANGER, board, "Cooked")).text
         told = await fake.click(BEN, board, "Cooked")
-        post = fake.in_channel("home")[-1]
-        assert told.ephemeral and "Ben cooked Tacos. +20 points" in post["content"]
+        post, private = fake.in_channel("home")[-1], told.messages[-1]
+        assert told.ephemeral and "Ben cooked **Tacos** · +20 pts" in post["content"] and "+20 pts" in private["content"]
         twice = await fake.click(ANN, board, "Cooked")
         assert twice.ephemeral and "already marked cooked" in twice.text
         assert (points.balance(bot.conn, ANN), points.balance(bot.conn, BEN)) == (0, 20)
         board = await redraw(bot, fake)
         assert "Cooked" not in labels(board) and "Tacos (cooked by Ben)" in shown(board)
 
-        first = dict(post)
-        assert "private household bot" in (await fake.click(STRANGER, post, "Undo")).text
-        await fake.click(ANN, post, "Undo")
-        assert "Ann undid cooking Tacos" in post["content"] and post["components"] == []
-        assert points.balance(bot.conn, BEN) == 0
-        await fake.click(ANN, await redraw(bot, fake), "Cooked")
-        again = fake.in_channel("home")[-1]
+        first = copy.deepcopy(private)
+        assert "private household bot" in (await fake.click(STRANGER, private, "Undo")).text
+        await fake.click(BEN, private, "Undo")
+        assert "Ben undid cooking Tacos" in private["content"] and private["components"] == []
+        assert points.balance(bot.conn, BEN) == 0 and post not in fake.in_channel("home")
+        again = (await fake.click(ANN, await redraw(bot, fake), "Cooked")).messages[-1]
         stale = await fake.click(BEN, first, "Undo")  # someone's phone still showed the old button
         assert stale.ephemeral and "already undone" in stale.text and points.balance(bot.conn, ANN) == 20
         fake.clock[0] += timedelta(hours=49)
@@ -967,8 +969,9 @@ def test_cooked_button_pays_once_and_undo_checks_the_version(run):
         assert late.ephemeral and "48 hours" in late.text and points.balance(bot.conn, ANN) == 20
 
         await fake.command(BEN, "meal plan", day="today", title="Soup")
-        assert (await fake.command(BEN, "meal cooked")).ephemeral
-        await fake.click(BEN, fake.in_channel("home")[-1], "Undo")
+        soup = await fake.command(BEN, "meal cooked")
+        assert soup.ephemeral
+        await fake.click(BEN, soup.messages[-1], "Undo")
         assert points.balance(bot.conn, BEN) == 0
 
     run(scenario)
@@ -1004,7 +1007,7 @@ def test_more_menu_looks_things_up_privately(run):
         await fake.command(BEN, "photo add", picture="a.png", caption="us")
         assert "us" in (await tap("Old photo")).text
         assert "no recipes" in (await tap("Wilson picks dinner")).text
-        assert "Nothing of yours" in (await fake.click(ANN, fake.in_channel("dashboard")[0], "Undo")).text
+        assert "Nothing from the last 48 hours" in (await fake.click(ANN, fake.in_channel("dashboard")[0], "Undo")).text
         assert "Getting started" in (await tap("Help")).text
         assert len(fake.in_channel("home")) == posts  # looking is not news
         assert (await fake.click(ANN, everything.messages[-1], "Chore 13")).ephemeral
@@ -1083,17 +1086,36 @@ def test_undo_my_last_names_it_first_and_takes_back_only_that(run):
             chores.add(conn, name, 10, "daily", today)
         board = await redraw(bot, fake)
         await fake.click(ANN, board, "Dishes")
+        assert "Ann did **Dishes**" in fake.in_channel("home")[-2]["content"]
         asked = await fake.click(ANN, board, "Undo")
         assert asked.ephemeral and "Your latest: **Dishes**" in asked.text and points.balance(conn, ANN) == 10
         fake.clock[0] += timedelta(minutes=1)
         await fake.click(ANN, board, "Trash")
-        moved_on = await fake.click(ANN, asked.messages[-1], "Yes")
-        assert moved_on.ephemeral and "isn't your latest any more" in moved_on.text and points.balance(conn, ANN) == 20
         asked = await fake.click(ANN, board, "Undo")
-        assert (await fake.click(ANN, asked.messages[-1], "Yes")).ephemeral
-        assert "Ann: ↩️ Undid Trash." in fake.in_channel("home")[-1]["content"] and points.balance(conn, ANN) == 10
-        twice = await fake.click(ANN, asked.messages[-1], "Yes")  # must not go on to undo Dishes
-        assert "isn't your latest any more" in twice.text and points.balance(conn, ANN) == 10
+        assert "Your latest: **Trash**" in asked.text and [o["label"] for o in fake.button(asked.messages[-1], 3)["options"]] == ["Dishes"]
+        again = copy.deepcopy(asked.messages[-1])
+        done = await fake.click(ANN, asked.messages[-1], "Yes")
+        assert done.ephemeral and "Undid Trash." in done.text and points.balance(conn, ANN) == 10
+        assert not any("Trash" in m["content"] for m in fake.in_channel("home"))  # as if it never happened
+        twice = await fake.click(ANN, again, "Yes")  # must not go on to undo Dishes
+        assert "already undone" in twice.text and points.balance(conn, ANN) == 10
+
+        # either of you can take back what the other tapped, or what both did
+        care.log(conn, "walk", ANN, bot.now(), together=True)
+        fake.clock[0] += timedelta(minutes=1)
+        theirs = (await fake.click(BEN, board, "Undo")).messages[-1]
+        assert "Your latest: **Wilson's walk**" in theirs["content"]
+        dishes, = fake.button(theirs, 3)["options"]
+        assert (dishes["label"], dishes["description"]) == ("Dishes", "Ann")
+        stale = copy.deepcopy(theirs)
+        await fake.click(BEN, theirs, 3, values=[dishes["value"]])
+        assert "Ben: ↩️ Undid Dishes." in theirs["content"] and points.balance(conn, ANN) == 5
+        await fake.click(ANN, board, "Dishes")
+        again = await fake.click(BEN, stale, 3, values=[dishes["value"]])  # doesn't reach the one done since
+        assert "already undone" in again.text and points.balance(conn, ANN) == 15
+        await fake.command(ANN, "undo")
+        await fake.click(ANN, stale, "Yes")
+        assert points.balance(conn, ANN) == points.balance(conn, BEN) == 0
         await redraw(bot, fake)
 
     run(scenario)
@@ -1111,8 +1133,10 @@ def test_a_workout_tapped_by_mistake_can_be_undone(run):
         for minutes, left in ((5, 20), (30, 10)):
             asked = await fake.click(ANN, board, "Undo")
             assert f"Your latest: **Gym, {minutes} min**" in asked.text
-            await fake.click(ANN, asked.messages[-1], "Yes")
-            assert f"Undid Gym, {minutes} min" in fake.in_channel("home")[-1]["content"] and points.balance(bot.conn, ANN) == left
+            assert f"Gym, {minutes} min" in fake.in_channel("home")[-1]["content"]
+            undone = await fake.click(ANN, asked.messages[-1], "Yes")
+            assert f"Undid Gym, {minutes} min" in undone.text and points.balance(bot.conn, ANN) == left
+            assert not any(f"Gym, {minutes} min" in m["content"] for m in fake.in_channel("home"))
         assert "**Dishes**" in (await fake.click(ANN, board, "Undo")).text
 
     run(scenario)
@@ -1167,7 +1191,7 @@ def test_setup_and_add_menu_need_no_commands(run):
                 ("Bill", ("Water", "$40", "1/20", ""), "monthly on day 20"),
                 ("Project task", ("Garden", "Dig", ""), "New task for Garden")):
             reply = await add(button, *values)
-            assert reply.ephemeral and "Done, it's in <#" in reply.text, (button, reply.text)
+            assert reply.ephemeral and "You both see this in <#" in reply.text, (button, reply.text)
             assert words in fake.in_channel("home")[-1]["content"], button
         assert "milk" in (await add("Groceries", "milk, bread")).text
 
@@ -1227,9 +1251,9 @@ def test_wilson_care_panel_and_dinner_nudge(run):
         later(minutes=1)
         await fake.click(ANN, panel, "We both walked")
         walk = fake.in_channel("home")[-1]
-        assert "Ann and Ben walked Wilson. +5 pts each" in walk["content"]
-        await fake.click(BEN, walk, "Undo")
-        assert "undid Wilson's walk" in walk["content"]
+        assert "Ann and Ben walked Wilson · +5 pts each" in walk["content"]
+        undone = await fake.command(BEN, "undo")
+        assert "Undid Wilson's walk" in undone.text and "Ann and Ben walked" not in walk["content"]
         assert walk["flags"] & 4096  # nobody is pinged, so no phone buzzes
         for _ in range(3):
             later(minutes=1)
@@ -1472,76 +1496,137 @@ def test_the_scrapbook_fills_up_and_opens_at_a_place(run, postcards):
     run(scenario)
 
 
-def test_thanks_joins_the_post_once_and_undo_still_works(run):
+async def do_chore(fake, who, name):
+    found = await fake.suggest(who, "chore done", "chore", name)
+    return (await fake.command(who, "chore done", chore=found[0]["value"])).messages[-1]
+
+
+def test_small_things_share_one_post_and_thanks_joins_it_once(run):
     async def scenario(bot, fake):
         await household(fake)
-        await fake.command(ANN, "chore add", name="Dishes", schedule="daily", points=20)
+        for uid in (ANN, BEN):  # no badge in between
+            bot.conn.execute("INSERT INTO achievements VALUES(?,'first_chore','2027-01-01')", (uid,))
+        for name in ("Dishes", "Trash", "Mop"):
+            chores.add(bot.conn, name, 10, "daily", bot.today())
+        posts = len(fake.in_channel("home"))
+        private = await do_chore(fake, ANN, "Dishes")
+        assert private["flags"] & 64 and labels(private) == ["Undo", "We did it together"]
+        assert "private household bot" in (await fake.click(STRANGER, private, "Undo")).text
+        await do_chore(fake, ANN, "Trash")
+        assert len(fake.in_channel("home")) == posts + 1  # one post for both
+        post = fake.in_channel("home")[-1]
+        rows = post["content"].splitlines()
+        assert [r for r in rows if "Ann did" in r] == rows[:2] and rows[2].startswith("-# 🐶") and len(rows) == 3
+        assert labels(post) == ["Thanks"] and survives_a_restart(bot, post) and post["flags"] & 4096
 
-        async def dishes(who):
-            chore = (await fake.suggest(who, "chore done", "chore"))[0]["value"]
-            await fake.command(who, "chore done", chore=chore)
-            return [m for m in fake.in_channel("home") if "did **Dishes**" in m["content"]][-1]
-
-        post = await dishes(ANN)
-        assert labels(post) == ["Thanks", "Undo", "We did it together"]
         own = await fake.click(ANN, post, "Thanks")
-        assert own.ephemeral and "your partner" in own.text
+        assert own.ephemeral and "your partner" in own.text and "says thanks" not in post["content"]
         assert "private household bot" in (await fake.click(STRANGER, post, "Thanks")).text
-        assert "says thanks" not in post["content"]
-
-        before, posts, done = copy.deepcopy(post), len(fake.in_channel("home")), post["content"]
         await fake.click(BEN, post, "Thanks")
-        await fake.click(BEN, before, "Thanks")  # a double tap, sent before the button went away
-        assert post["content"] == done + "\n💛 Ben says thanks" and labels(post) == ["Undo", "We did it together"]
-        assert survives_a_restart(bot, post)
-        assert bot.conn.execute("SELECT COUNT(*) FROM thanks").fetchone()[0] == 1
-        assert len(fake.in_channel("home")) == posts and points.balance(bot.conn, BEN) == 0
-        await fake.click(BEN, post, "Undo")
-        assert "undid **Dishes**" in post["content"] and labels(post) == [] and points.balance(bot.conn, ANN) == 0
+        await fake.click(BEN, post, "Thanks")
+        assert post["content"].count("💛 Ben says thanks") == 1
+        assert bot.conn.execute("SELECT COUNT(*) FROM thanks").fetchone()[0] == 1 and points.balance(bot.conn, BEN) == 0
 
-        again = await dishes(ANN)
-        await fake.click(BEN, again, "Thanks")
-        await fake.click(BEN, again, "We did it together")
-        assert "Ann & Ben did" in again["content"] and labels(again) == ["Undo"]
-        assert again["content"].count("💛 Ben says thanks") == 1
-        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 10
+        await do_chore(fake, BEN, "Mop")  # now both have something on it, so both can say it
+        await fake.click(ANN, post, "Thanks")
+        assert post["content"].count("says thanks") == 2 and "Ben did **Mop**" in post["content"]
         await bot.get_cog("Notes").tuck_in(bot.today())
         assert "💛 2 thank-yous" in fake.in_channel("home")[-1]["embeds"][0]["description"]
 
     run(scenario)
 
 
-def test_thanks_on_care_and_workouts_but_not_on_shared_or_solo_ones(run):
+def test_the_running_post_starts_again_below_the_talk_on_a_new_day_and_when_full(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await bot.post("home", "One")
+        first = fake.in_channel("home")[-1]
+        await bot.post("home", "Two")
+        assert first["content"] == "One\nTwo" and labels(first) == []  # news, so nobody to thank
+        fake.store(int(first["channel_id"]), {"content": "Are you home for lunch?"}, [], author=ANN)
+        await bot.post("home", "Three")
+        second = fake.in_channel("home")[-1]
+        assert first["content"] == "One\nTwo" and second["content"] == "Three"
+        fake.clock[0] += timedelta(days=1)
+        await bot.post("home", "Four")
+        third = fake.in_channel("home")[-1]
+        assert second["content"] == "Three" and third["content"] == "Four"
+        for _ in range(12):
+            await bot.post("home", "x" * 200)
+        assert third["content"] != "Four" and fake.in_channel("home")[-1] is not third
+        assert all(len(m["content"]) <= 1800 for m in fake.in_channel("home"))
+        # one that was deleted by hand doesn't swallow what comes next
+        del fake.messages[int(fake.in_channel("home")[-1]["id"])]
+        await bot.post("home", "Five")
+        assert fake.in_channel("home")[-1]["content"] == "Five"
+        # everything at once still lands, each once
+        await asyncio.gather(*(bot.post("home", f"Six {n}") for n in range(5)))
+        assert sorted(fake.in_channel("home")[-1]["content"].splitlines()[1:]) == [f"Six {n}" for n in range(5)]
+
+    run(scenario)
+
+
+def test_undo_clears_its_line_or_says_so_when_the_post_is_old(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        for name in ("Dishes", "Trash"):
+            chores.add(bot.conn, name, 10, "daily", bot.today())
+        private = await do_chore(fake, ANN, "Dishes")
+        assert "First chore" in fake.in_channel("home")[-1]["content"]  # Dishes is on a post that is no longer the last
+        old = fake.in_channel("home")[-2]
+        await fake.click(BEN, old, "Thanks")
+        await fake.click(ANN, private, "Undo")
+        assert old not in fake.in_channel("home")  # nothing was left on it, and a thank-you for nothing goes too
+        private = await do_chore(fake, ANN, "Trash")
+        fake.clock[0] += timedelta(days=1)
+        await bot.post("home", "Morning")
+        await fake.click(ANN, private, "Undo")
+        assert fake.in_channel("home")[-1]["content"].splitlines()[:2] == ["Morning", "↩️ Ann undid **Trash**."]
+        assert points.balance(bot.conn, ANN) == 0
+
+    run(scenario)
+
+
+def test_a_button_on_an_older_kind_of_post_still_works(run):
+    """Each thing had its own post, with Thanks and Undo on it, before the running post."""
+    async def scenario(bot, fake):
+        await household(fake)
+        chore = chores.add(bot.conn, "Dishes", 10, "daily", bot.today())
+        row = chores.due(bot.conn, bot.today())[0]
+        chores.complete(bot.conn, row["id"], row["rev"], ANN, bot.now())
+        from homebase.cogs.chores import UndoButton
+        from homebase.cogs.notes import ThanksButton
+        await bot.home_channel("home").send("✅ Ann did it", view=ui.persistent(ThanksButton(ANN), UndoButton(row["id"], row["rev"])))
+        post = fake.in_channel("home")[-1]
+        assert chore and (await fake.click(ANN, post, "Thanks")).ephemeral
+        for _ in range(2):
+            await fake.click(BEN, post, "Thanks")
+        assert post["content"] == "✅ Ann did it\n💛 Ben says thanks"
+        posts = len(fake.in_channel("home"))
+        await fake.click(BEN, post, "Undo")
+        assert "undid **Dishes**" in post["content"] and len(fake.in_channel("home")) == posts
+
+    run(scenario)
+
+
+def test_thanks_needs_a_partner_and_someone_who_did_something(run):
     async def scenario(bot, fake):
         await fake.command(ANN, "setup")
         await fake.command(ANN, "join")
-        await fake.command(ANN, "wilson fed")
-        assert labels(fake.in_channel("home")[-1]) == ["Undo"]  # nobody else lives here yet
+        fed = await fake.command(ANN, "wilson fed")
+        assert labels(fake.in_channel("home")[-1]) == [] and labels(fed.messages[-1]) == ["Undo"]
         await fake.command(ANN, "join", partner=BEN)
-        care.log(bot.conn, "walk", ANN, bot.now(), together=True)
-
         await fake.command(BEN, "wilson walked")
         walk = fake.in_channel("home")[-1]
-        await fake.click(ANN, walk, "Thanks")
-        assert walk["content"].endswith("💛 Ann says thanks") and labels(walk) == ["Undo"]
-        await fake.click(ANN, walk, "Undo")
-        assert "undid Wilson's walk" in walk["content"]
-
-        seen = await fake.command(ANN, "wilson see")
-        panel = (await fake.click(ANN, seen.messages[-1], "Wilson")).messages[-1]
-        fake.clock[0] += timedelta(minutes=1)
-        await fake.click(ANN, panel, "We both walked")
-        assert labels(fake.in_channel("home")[-1]) == ["Undo"]
-
+        assert labels(walk) == ["Thanks"] and "Ben walked Wilson" in walk["content"]
         await bot.get_cog("Dashboard").refresh()
         opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Workout")
         await fake.submit(BEN, opened, "Gym", "45", "")
-        gym = fake.in_channel("home")[-1]
-        assert "Gym" in gym["content"] and labels(gym) == ["Thanks"]
-        for message in range(8):
+        assert "Gym" in walk["content"]
+        for message in range(9):
             bot.conn.execute("INSERT INTO thanks VALUES(?,?,'2027-01-01')", (message, ANN))
-        await fake.click(ANN, gym, "Thanks")
-        assert labels(gym) == [] and "Ten thank-yous" in fake.in_channel("home")[-1]["content"]
+        await fake.click(ANN, walk, "Thanks")
+        assert "Ten thank-yous" in fake.in_channel("home")[-1]["content"]
 
     run(scenario)
 
@@ -1566,7 +1651,7 @@ def test_pick_for_me_offers_one_chore_and_pays_like_any_other(run):
         again = copy.deepcopy(picked)
         await fake.click(ANN, picked, "Did it")
         done, = [m for m in fake.in_channel("home") if "Ann did" in m["content"]]
-        assert labels(done) == ["Thanks", "Undo", "We did it together"] and points.balance(bot.conn, ANN) == 10
+        assert labels(done) == ["Thanks"] and points.balance(bot.conn, ANN) == 10
         assert "already taken care of" in (await fake.click(ANN, again, "Did it")).text and points.balance(bot.conn, ANN) == 10
 
         await fake.click(ANN, picked, "Another")
@@ -1923,7 +2008,7 @@ def test_projects_open_from_the_more_menu(run):
         listed = shown_.messages[-1]
         await fake.click(ANN, listed, 3, values=[fake.button(listed, 3)["options"][1]["value"]])
         await fake.click(ANN, listed, "Sort the Attic")
-        assert "finished Sort the Attic" in fake.in_channel("home")[-1]["content"]
+        assert "finished **Sort the Attic**" in fake.in_channel("home")[-1]["content"]
         assert len(fake.in_channel("dashboard")) == 1 or all(m["flags"] & 64 for m in fake.in_channel("dashboard")[1:])
 
     run(scenario)
@@ -1949,24 +2034,27 @@ def test_special_moments_come_with_a_picture(run):
             chores.add(bot.conn, name, 50, "once", bot.today() + timedelta(days=day))
 
         async def do(name):
-            await fake.command(ANN, "chore done", chore=(await fake.suggest(ANN, "chore done", "chore", name))[0]["value"])
-            return home(f"did **{name}**")
+            done = await fake.command(ANN, "chore done", chore=(await fake.suggest(ANN, "chore done", "chore", name))[0]["value"])
+            assert f"did **{name}**" in home(f"did **{name}**")["content"]
+            return done.messages[-1]
 
         assert pictures(await do("Dishes")) == []
         assert pictures(home("First chore")) == ["first_chore.png"]
         last = await do("Trash")
         assert pictures(last) == ["allclear.png"] and "last one for today" in last["content"]
-        assert pictures(home("reached level 2")) == ["celebrate.gif"]
-        await fake.click(BEN, last, "We did it together")
+        assert pictures(home("reached level 2")) == ["celebrate.gif"] and "last one for today" in home("Ann did **Trash**")["content"]
+        await fake.click(ANN, last, "We did it together")
         assert pictures(last) == ["allclear.png"] and "last one for today" in last["content"]
-        await fake.click(BEN, last, "Undo")
+        assert "last one for today" in home("Ann & Ben did **Trash**")["content"]
+        await fake.click(ANN, last, "Undo")
         assert pictures(last) == [] and "undid" in last["content"]
+        assert not any("last one for today" in m["content"] for m in fake.in_channel("home"))
         await do("Trash")
         assert pictures(await do("Windows")) == []  # it wasn't due, so the day was done already
 
         assert pictures((await fake.command(ANN, "wilson pet")).messages[-1]) == ["pet.gif"]
-        await fake.command(ANN, "wilson treat")
-        assert pictures(home("gave Wilson a treat")) == ["zoomies.gif"]
+        assert pictures((await fake.command(ANN, "wilson treat")).messages[-1]) == ["zoomies.gif"]
+        assert "gave Wilson a treat" in fake.in_channel("home")[-1]["content"]
         panel = (await fake.click(ANN, await redraw(bot, fake), "Wilson")).messages[-1]
         await fake.click(ANN, panel, "Pet")
         assert pictures(panel) == ["pet.gif"] and panel["embeds"][0]["image"]["url"] == "attachment://pet.gif"
@@ -2212,7 +2300,7 @@ def test_events_are_added_changed_and_removed_by_tapping(run):
         form = await fake.click(BEN, seen, "Change")
         assert filled(form) == ["Dentist", "1/13/2027", "7:00 PM", "Main St", "once"]
         assert (await fake.submit(BEN, form, "Dentist (Ann)", *filled(form)[1:])).ephemeral
-        assert home() == "✏️ Changed Dentist\nNow called Dentist (Ann)" and copies(fake) == [("Dentist (Ann)", "Wed 13 19:00", "Main St")]
+        assert home().endswith("✏️ Changed Dentist\nNow called Dentist (Ann)") and copies(fake) == [("Dentist (Ann)", "Wed 13 19:00", "Main St")]
         posts = len(fake.in_channel("home"))
         await remind()
         same = await fake.submit(BEN, await fake.click(BEN, seen, "Change"), *filled(await fake.click(BEN, seen, "Change")))
@@ -2223,7 +2311,7 @@ def test_events_are_added_changed_and_removed_by_tapping(run):
         bad = await fake.submit(BEN, form, "Dentist", "1/13/2027", "half past", "", "once")
         form = await fake.click(BEN, bad.messages[-1], "Try again")
         await fake.submit(BEN, form, "Dentist", "1/13/2027", "6:45pm", "", "once")
-        assert home().splitlines()[1:] == ["Now called Dentist", "Wed Jan 13, 7:00 PM → Wed Jan 13, 6:45 PM", "Where: no place set"]
+        assert home().splitlines()[-3:] == ["Now called Dentist", "Wed Jan 13, 7:00 PM → Wed Jan 13, 6:45 PM", "Where: no place set"]
         assert copies(fake) == [("Dentist", "Wed 13 18:45", "Home")]
         await remind()
         assert "Coming up: 6:45 PM Dentist" in home()
@@ -2237,7 +2325,7 @@ def test_events_are_added_changed_and_removed_by_tapping(run):
         asked = (await fake.click(ANN, kept, "Remove")).messages[-1]
         twice = copy.deepcopy(asked)
         assert not (await fake.click(ANN, asked, "Yes, remove")).messages[-1]["components"]
-        assert home() == "🗑️ Removed Dentist." and not fake.events
+        assert home().endswith("🗑️ Removed Dentist.") and not fake.events
         posts = len(fake.in_channel("home"))
         for uid, stale, label in ((ANN, twice, "Yes, remove"), (BEN, about_to, "Yes, remove"), (BEN, about_to, "Keep it"),
                                   (BEN, seen, "Change"), (BEN, seen, "Remove")):
@@ -2265,14 +2353,14 @@ def test_the_two_of_you_hear_of_a_change_before_discord_is_done_copying_it(run):
             return await request(route, **kwargs)
 
         bot.http.request = slow
-        told = []
+        told, heard = [], lambda: [m["content"] for m in fake.in_channel("home")]
         for step in (fake.submit(ANN, form, "Dentist", "friday", "4pm", "", ""),
                      fake.command(BEN, "event add", title="Vet", day="friday", time="5pm"),
                      fake.command(BEN, "event remove", event="1")):
             told.append(asyncio.create_task(step))
-            before = len(fake.in_channel("home"))
+            before = heard()
             async with asyncio.timeout(5):
-                while len(fake.in_channel("home")) == before:
+                while heard() == before:
                     await asyncio.sleep(0.01)
         board = shown(await calendar(bot, fake))
         assert "Vet" in board and "Dentist" not in board
@@ -2313,7 +2401,7 @@ def test_a_series_is_changed_from_the_day_people_see(run):
         row = events.get(conn, yoga)
         assert (row["date"], row["rule"], row["location"], row["countdown"]) == ("2027-01-16", "weekly:sat", "Hall", 1)
         assert copies(fake) == [("Yoga", "Sat 16 18:00", "Hall")]
-        assert fake.in_channel("home")[-1]["content"].splitlines()[1:] == ["Fri Jan 15, 6:00 PM → Sat Jan 16, 6:00 PM", "Repeats: every week"]
+        assert fake.in_channel("home")[-1]["content"].splitlines()[-2:] == ["Fri Jan 15, 6:00 PM → Sat Jan 16, 6:00 PM", "Repeats: every week"]
         fake.clock[0] += timedelta(days=5)
         await bot.get_cog("Events").remirror(bot.today())
         assert ("Yoga", "Sat 23 18:00", "Hall") in copies(fake)
@@ -2411,6 +2499,6 @@ def test_looking_ahead_and_the_phone_file_are_private(run):
         await fake.command(ANN, "event agenda", channel=room)
         await fake.command(ANN, "event remove", channel=room, event="1")
         await fake.command(ANN, "away", channel=room, end="friday")
-        assert await calendar(bot, fake) is board and "Removed Dentist" in fake.in_channel("home")[-2]["content"]
+        assert await calendar(bot, fake) is board and "Removed Dentist" in fake.in_channel("home")[-1]["content"]
 
     run(scenario)

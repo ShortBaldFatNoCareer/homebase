@@ -2,7 +2,7 @@
 import discord
 from discord.utils import escape_markdown
 
-from .. import ui
+from .. import feed, ui
 from ..bot import say
 from ..core import chores, db, projects, recur, undo
 from ..core.errors import UserError
@@ -90,27 +90,44 @@ class OpenProject(ui.GatedView):
 
 
 async def ask_undo(interaction: discord.Interaction) -> None:
-    """Name what would be taken back before doing it."""
-    row = undo.last(interaction.client.conn, interaction.user.id, interaction.client.now())
-    if row is None:
-        raise UserError(f"Nothing of yours from the last 48 hours to undo. A bill has its own Undo, on its post in {interaction.client.where('home')}.")
-    await say(interaction, f"Your latest: **{escape_markdown(row['note'])}**. Take it back?", view=ConfirmUndo(row["ref"]))
+    """Name what would be taken back before doing it, and offer the rest of the last two days."""
+    bot, now = interaction.client, interaction.client.now()
+    row, others = undo.last(bot.conn, interaction.user.id, now), undo.recent(bot.conn, now)
+    if row:
+        mine = undo.key(bot.conn, row["ref"])
+        others = [item for item in others if undo.key(bot.conn, item["ref"]) != mine]
+    elif not others:
+        raise UserError(f"Nothing from the last 48 hours to undo. A bill has its own Undo, on its post in {bot.where('home')}.")
+    text = f"Your latest: **{escape_markdown(row['note'])}**. Take it back?" if row else "What should be taken back?"
+    await say(interaction, text, view=ConfirmUndo(bot, row, others))
 
 
 class ConfirmUndo(ui.GatedView):
-    def __init__(self, ref: str):
+    def __init__(self, bot, row, others: list[dict]):
         super().__init__()
-        self.ref = ref
+        self.ref = row["ref"] if row else None
+        self.other.placeholder = "Or something else" if row else "Pick one"
+        self.other.options = [discord.SelectOption(label=ui.clip(item["note"] or "That one", 100), value=item["ref"],
+                                                   description=" and ".join(db.member_name(bot.conn, i) for i in item["user_ids"])[:100])
+                              for item in others[:25]]
+        if not row:
+            self.remove_item(self.confirm)
+        if not others:
+            self.remove_item(self.other)
 
     @discord.ui.button(label="Yes, undo it", emoji="↩️", style=discord.ButtonStyle.primary)
     async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        bot, user_id = interaction.client, interaction.user.id
-        row = undo.last(bot.conn, user_id, bot.now())
-        if row is None or row["ref"] != self.ref:  # a second tap, or they did something else since
-            raise UserError("That isn't your latest any more. Tap Undo again to see what is.")
-        text = undo.undo_last(bot.conn, user_id, bot.now())
-        bot.refresh_dashboard()
-        await ui.tell_both(interaction, escape_markdown(f"{db.member_name(bot.conn, user_id)}: {text}"))
+        await self._take_back(interaction, self.ref)
+
+    @discord.ui.select()
+    async def other(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        await self._take_back(interaction, select.values[0])
+
+    async def _take_back(self, interaction: discord.Interaction, ref: str) -> None:
+        conn, user_id = interaction.client.conn, interaction.user.id
+        key = undo.key(conn, ref)
+        text = undo.take_back(conn, ref, user_id, interaction.client.now())
+        await feed.undone(interaction, key, escape_markdown(f"{db.member_name(conn, user_id)}: {text}"))
 
 
 class MoreMenu(ui.GatedView):

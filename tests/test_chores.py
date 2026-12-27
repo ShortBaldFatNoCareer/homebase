@@ -188,7 +188,7 @@ def test_undo_last_picks_latest_and_dispatches(conn, now, monkeypatch):
     for module, function, kind in (("meals", "uncook", "meal"), ("projects", "reopen_task", "project")):
         ref = f"{kind}:7:0"
 
-        def fake(c, item_id, when, ref=ref):
+        def fake(c, item_id, when, *rev, ref=ref):
             called.append(ref)
             points.reverse(c, ref, "undo", when)
 

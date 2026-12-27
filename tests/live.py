@@ -89,6 +89,8 @@ class LiveDiscord(FakeDiscord):
             self.messages[int(data["id"])] = data
         elif (route.method, route.path) == ("PATCH", "/channels/{channel_id}/messages/{message_id}"):
             self.messages[int(data["id"])].update(data)
+        elif (route.method, route.path) == ("DELETE", "/channels/{channel_id}/messages/{message_id}"):
+            self.messages.pop(int(url[-1]), None)
         return data
 
     def was_refused(self):
@@ -215,9 +217,14 @@ async def dashboard(bot, live):
     await live.submit(BEN, opened, "Gym", "45", "")
     await live.submit(BEN, await live.click(BEN, board, "Plan dinner"), "Pasta test", "", "me")
     await cog.refresh()
-    await live.click(BEN, board, "Cooked")
-    await live.click(ANN, live.in_channel("home")[-1], "Thanks")
-    await live.click(BEN, live.in_channel("home")[-1], "Undo")
+    posts = len(live.in_channel("home"))
+    cooked = (await live.click(BEN, board, "Cooked")).messages[-1]
+    post = live.in_channel("home")[-1]
+    assert len(live.in_channel("home")) == posts and "Gym" in post["content"], "small things didn't share one post"
+    await live.click(ANN, post, "Thanks")
+    assert "Ann says thanks" in post["content"]
+    await live.click(BEN, cooked, "Undo")
+    assert "Pasta test**" not in post["content"]
     bot.conn.execute("DELETE FROM meals")
 
 
@@ -298,11 +305,13 @@ async def chores(bot, live):
     await live.command(ANN, "chore list")
     await live.command(ANN, "chore starter")
     live.was_refused()  # already loaded in setup
-    await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore", "Dishes test"))
-    posted = next(m for m in live.in_channel("home") if "did **Dishes test**" in m["content"])
-    await live.click(BEN, posted, "together")
-    await live.click(BEN, posted, "Undo")
-    assert "undid" in posted["content"]
+    said = lambda words: sum(words in m["content"] for m in live.in_channel("home"))
+    private = (await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore", "Dishes test"))).messages[-1]
+    assert said("Ann did **Dishes test**") == 1
+    await live.click(ANN, private, "together")
+    assert said("Ann & Ben did **Dishes test** together") == 1
+    await live.click(ANN, private, "Undo")
+    assert "undid" in private["content"] and not said("Dishes test** together"), "an undone chore is still in the chat"
     await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore", "Trash test"))
     await live.command(ANN, "undo")
     await live.command(ANN, "chore skip", chore=await pick(live, "chore skip", "chore", "Dishes test"))
@@ -541,7 +550,7 @@ async def wilson_himself(bot, live):
         live.clock[0] += timedelta(minutes=1)
     panel = (await live.click(ANN, (await live.command(ANN, "wilson see")).messages[-1], "Wilson")).messages[-1]
     await live.click(ANN, panel, "We both walked")
-    await live.click(BEN, live.in_channel("home")[-1], "Undo")
+    await live.command(BEN, "undo")
     await live.click(ANN, panel, "Outfits")
     await live.click(ANN, panel, "Back")
     shop = (await live.command(ANN, "wilson shop")).messages[-1]

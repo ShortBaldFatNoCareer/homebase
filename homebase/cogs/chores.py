@@ -6,10 +6,9 @@ from discord import app_commands
 from discord.ext import commands
 from discord.utils import escape_markdown
 
-from .. import ui
+from .. import feed, ui
 from ..core import chores, db, recur, undo
 from ..core.errors import UserError
-from .notes import ThanksButton
 from .wilson import cheer
 
 SCHEDULES = [("Every day", "daily"), ("Just once", "once"), ("Every 3 days", "every:3"), ("Every 2 weeks", "every:14"),
@@ -36,9 +35,15 @@ def done_text(bot, result: dict) -> str:
         text = f"✅ {who} did {name} · +{sum(paid.values())} pts"
     if 0 in paid.values():
         text += f" (daily {chores.DAILY_CAP}-point limit reached, still counted)"
+    return text
+
+
+def next_text(bot, result: dict) -> str:
+    """For whoever tapped: when it is due again, and Wilson's verdict."""
+    text = ""
     if result["next_due"]:
         turn = f", {db.member_name(bot.conn, result['next_assignee'])}'s turn" if result["next_assignee"] else ""
-        text += f"\nNext: {day_text(result['next_due'], bot.today())}{turn}"
+        text = f"\nNext: {day_text(result['next_due'], bot.today())}{turn}"
     return text + cheer("chore", int(bot.now().timestamp()))
 
 
@@ -55,7 +60,7 @@ async def tell(interaction: discord.Interaction, text: str, view: discord.ui.Vie
         return {**({"view": view} if view else {}), **({"file": ui.art(picture)} if picture else {})}
 
     if await interaction.client.post("home", text, **extra()):
-        await interaction.followup.send(f"Done, it's in {interaction.client.where('home')}.", ephemeral=True)
+        await interaction.followup.send(f"{text}\n-# You both see this in {interaction.client.where('home')}.", ephemeral=True)
     else:
         await interaction.followup.send(text, ephemeral=True, **extra())
 
@@ -66,11 +71,13 @@ async def finish(interaction: discord.Interaction, instance_id: int, rev: int, s
     was_due = any(item["id"] == instance_id for item in chores.due(bot.conn, bot.today()))
     result = chores.complete(bot.conn, instance_id, rev, interaction.user.id, bot.now(), split)
     last = was_due and not chores.due(bot.conn, bot.today())
+    text = done_text(bot, result) + (f"\n{LAST_ONE}" if last else "")
+    await feed.add(bot, text, key=f"chore:{instance_id}", who=list(result["paid"]), cheer="chore")
     buttons = [UndoButton(instance_id, rev)]
     if not split and len(db.members(bot.conn)) == 2:
-        buttons = [ThanksButton(interaction.user.id), *buttons, TogetherButton(instance_id, rev)]
-    text = done_text(bot, result) + (f"\n{LAST_ONE}" if last else "")
-    await tell(interaction, text, ui.persistent(*buttons), "allclear" if last else None)
+        buttons.append(TogetherButton(instance_id, rev))
+    await interaction.followup.send(text + next_text(bot, result), view=ui.persistent(*buttons), ephemeral=True,
+                                    **({"file": ui.art("allclear")} if last else {}))
     await celebrate(bot, result["paid"])
     bot.refresh_dashboard()
 
@@ -102,8 +109,7 @@ class UndoButton(ui.GatedButton, template=r"hb:chore:undo:(?P<id>\d+):(?P<rev>\d
         bot = interaction.client
         name = chores.undo(bot.conn, self.instance_id, bot.now(), self.rev)
         who = db.member_name(bot.conn, interaction.user.id)
-        await interaction.response.edit_message(content=f"↩️ {who} undid **{escape_markdown(name)}**.", view=None, attachments=[])
-        bot.refresh_dashboard()
+        await feed.undone(interaction, f"chore:{self.instance_id}", f"↩️ {who} undid **{escape_markdown(name)}**.")
 
 
 class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?P<rev>\d+)"):
@@ -120,8 +126,9 @@ class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?
         bot = interaction.client
         result = chores.together(bot.conn, self.instance_id, self.rev, bot.now())
         view = ui.persistent(UndoButton(self.instance_id, result["rev"]))
-        kept = [line for line in interaction.message.content.splitlines() if line == LAST_ONE or line.startswith("💛 ")]
-        await interaction.response.edit_message(content="\n".join([done_text(bot, result), *kept]), view=view)
+        text = done_text(bot, result) + (f"\n{LAST_ONE}" if LAST_ONE in interaction.message.content else "")
+        await interaction.response.edit_message(content=text + next_text(bot, result), view=view)
+        await feed.change(bot, f"chore:{self.instance_id}", text, list(result["paid"]))
         await celebrate(bot, result["paid"])
         bot.refresh_dashboard()
 
@@ -271,9 +278,11 @@ class Chores(commands.Cog):
 
     @app_commands.command(name="undo", description="Undo your latest chore, meal, workout, task or Wilson log (48 hours)")
     async def undo_command(self, interaction: discord.Interaction):
-        text = undo.undo_last(self.bot.conn, interaction.user.id, self.bot.now())
-        await interaction.response.send_message(escape_markdown(text))
-        self.bot.refresh_dashboard()
+        conn, user_id = self.bot.conn, interaction.user.id
+        row = undo.last(conn, user_id, self.bot.now())
+        key = undo.key(conn, row["ref"]) if row else ""
+        text = undo.undo_last(conn, user_id, self.bot.now())
+        await feed.undone(interaction, key, escape_markdown(f"{db.member_name(conn, user_id)}: {text}"))
 
 
 async def setup(bot):

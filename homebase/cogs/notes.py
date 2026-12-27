@@ -5,7 +5,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import ui
+from .. import feed, ui
 from ..bot import say
 from ..core import db, evening, notes, thanks, wilson
 
@@ -58,7 +58,7 @@ class NoteButton(ui.GatedButton, template=r"hb:note:write"):
 
 
 class ThanksButton(ui.GatedButton, template=r"hb:thanks:(?P<doer>\d+)"):
-    """On a post about something one person did. Pressing it adds a line to that post and leaves its other buttons."""
+    """On the running post. `doer` is who did what's on it, or 0 when both did. Pressing it adds a line there."""
 
     def __init__(self, doer: int):
         super().__init__(discord.ui.Button(label="Thanks", emoji="💛", custom_id=f"hb:thanks:{doer}"))
@@ -75,16 +75,8 @@ class ThanksButton(ui.GatedButton, template=r"hb:thanks:(?P<doer>\d+)"):
             await say(interaction, "💛 This one was all you. The button is here so your partner can say thanks.")
             return
         thanks.record(bot.conn, post.id, user_id, bot.now())
-        others = [discord.ui.Button.from_component(button) for row in post.components for button in row.children
-                  if button.custom_id != self.item.custom_id]
-        text = f"{post.content}\n💛 {esc(db.member_name(bot.conn, user_id))} says thanks"
-        await interaction.response.edit_message(content=text, view=ui.persistent(*others))
+        await feed.thank(interaction, f"💛 {esc(db.member_name(bot.conn, user_id))} says thanks")
         await announce(bot, user_id)
-
-
-def thanks_buttons(bot, doer: int) -> list[ThanksButton]:
-    """Empty when there is nobody else to say it."""
-    return [ThanksButton(doer)] if len(db.members(bot.conn)) == 2 else []
 
 
 class Notes(commands.Cog):
