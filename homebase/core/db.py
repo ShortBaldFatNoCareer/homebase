@@ -82,7 +82,13 @@ CREATE TABLE photos (
 
 WILSON_SCHEMA = "CREATE TABLE wilson_items (code TEXT PRIMARY KEY, bought_by INTEGER NOT NULL, bought_on TEXT NOT NULL)"
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA]  # append new scripts; never edit a released one
+CARE_SCHEMA = """
+CREATE TABLE wilson_care (
+  id INTEGER PRIMARY KEY, kind TEXT CHECK(kind IN ('fed','walk','groom')), user_id INTEGER NOT NULL,
+  at TEXT NOT NULL, local_date TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 0, undone INTEGER NOT NULL DEFAULT 0)
+"""
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

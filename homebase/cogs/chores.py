@@ -241,7 +241,7 @@ class Chores(commands.Cog):
         await tell(interaction, f"🧹 Added {count} starter chores. See them with `/chore list`, tweak with `/chore edit`.")
         self.bot.refresh_dashboard()
 
-    @app_commands.command(name="undo", description="Undo your latest chore, meal or task (48 hours)")
+    @app_commands.command(name="undo", description="Undo your latest chore, meal, task or Wilson log (48 hours)")
     async def undo_command(self, interaction: discord.Interaction):
         text = undo.undo_last(self.bot.conn, interaction.user.id, self.bot.now())
         await interaction.response.send_message(escape_markdown(text))

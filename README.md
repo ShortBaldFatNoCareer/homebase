@@ -51,7 +51,7 @@ No need to remember commands: tap **➕ Add** to put something in and **❓ Help
 | Projects | `/project new`, `/project task`, `/project view` |
 | Photos | `/photo add`, `/photo browse` |
 | Spend points | `/store browse` |
-| Wilson | `/wilson see`, `treat`, `pet`, `shop` |
+| Wilson | `/wilson fed`, `walked`, `groomed`, `see`, `treat`, `pet`, `shop` |
 | You | `/me`, `/undo`, `/away`, `/recap` |
 
 Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yearly:03-14`.

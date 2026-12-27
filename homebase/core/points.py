@@ -8,7 +8,7 @@ from datetime import date, datetime, timedelta
 from . import away, clock, db
 from .errors import UserError
 
-ACTIVITY = ("chore", "workout", "meal", "project")  # categories that keep a streak alive
+ACTIVITY = ("chore", "workout", "meal", "project", "wilson")  # categories that keep a streak alive
 
 
 def earn(conn, user_id: int, amount: int, category: str, ref: str, note: str, now: datetime) -> bool:
