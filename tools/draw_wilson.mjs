@@ -35,7 +35,7 @@ const HOME={ // wall, floor, sofa [cloth, line, cushion], rug, window
  zoomies:{wall:['#ff9dab','#ffc3c0'],trim:'#ffeceb',floor:['#c9845f','#b8714d'],plank:'#a5613f',sofa:['#8d7fd8','#5a4ba5','#a99df0'],rug:['#f2607a','#ff9aa8'],frame:'#fff',line:'#e5b9b6'},
 };
 function view(m){
- if(m==='sleepy') return box(-122,-102,244,204,'#232a57')+dots([[-90,-70,3],[-88,-24,2],[-20,24,2],[90,-84,2.5],[30,60,2],[-100,50,3],[100,70,2]])+moon(48,-44,.72)+pf('M-122,102 V74 Q-40,44 40,74 T122,66 V102Z','#1b2146');
+ if(m==='sleepy') return box(-122,-102,244,204,'#232a57')+dots([[-100,-36,3],[-88,14,2],[-20,24,2],[90,-84,2.5],[30,60,2],[-100,50,3],[100,70,2]])+moon(48,-44,.72)+pf('M-122,102 V74 Q-40,44 40,74 T122,66 V102Z','#1b2146');
  const hill={content:['#8fd3e8','#7dbb74','#5f9f5c'],happy:['#8fd6f5','#9ad27a','#78b85c'],zoomies:['#a6dcf7','#a3d67e','#7fbf62']}[m];
  return box(-122,-102,244,204,hill[0])+(m==='content'?cloud(50,-54,.5)+cloud(-70,-30,.36):`<circle cx="70" cy="-56" r="27" fill="#ffe27a"/>`+cloud(-54,-50,.45))+pf('M-122,102 V46 Q-50,6 30,46 T122,36 V102Z',hill[1])+pf('M-122,102 V78 Q-20,52 122,80 V102Z',hill[2]);
 }
