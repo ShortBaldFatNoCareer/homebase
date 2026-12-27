@@ -26,7 +26,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - Quiet: no pings from 9 PM to 8 AM, and posts are silent unless someone needs to act.
 - Kind: no ranking the two people, no guilt, no lost points for missed chores.
 - Wilson is a small black and white dog with a white blaze, long black ears, a pale scruffy muzzle, a feathery white tail and a bandana for every season.
-  His neck, shoulders and chest are white. Behind them his sides and rump are black, with a white streak over his back, and the base of his tail is black.
+  His neck, shoulders and chest are white. His sides, rump and the base of his tail are black. The white streak over his back shows on his left; his right side is one long black patch.
   He is never sad, hungry, sick or disappointed. On a slow day he naps.
 
 ## Development workflow: pstack

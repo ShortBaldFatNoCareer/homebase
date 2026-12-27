@@ -6,7 +6,7 @@ const out=new URL('../homebase/assets/cards/', import.meta.url).pathname; fs.mkd
 const svg=(view,w,h,t)=>Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="${view}" width="${w}" height="${h}">${t}</svg>`);
 const o='paws';
 const POSES={ // trimmed to him, with a white edge that keeps his black ears visible on a dark card
- cheer:sitting('stars',o,-14,{legs:[],mid:cheer,front:cheerPaws}), happy:sitting('happy',o,-10), rest:loaf('cosy',o), walk:at(800,0,1,`<g transform="scale(-1,1)">${run('happy',o,{gait:22})}</g>`), // towards the goal on the right
+ cheer:sitting('stars',o,-14,{legs:[],mid:cheer,front:cheerPaws}), happy:sitting('happy',o,-10), rest:loaf('cosy',o), walk:run('happy',o,{gait:22,right:true}), // towards the goal on the right
 };
 const STEP=print(0,-4,3.2);
 // the hills he walks over; cards.py lays the paw prints and him on top
