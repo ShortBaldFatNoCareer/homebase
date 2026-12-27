@@ -52,8 +52,8 @@ async def show_panel(interaction: discord.Interaction, note: str | None = None) 
 
 
 async def log_care(interaction: discord.Interaction, kind: str, *, together: bool = False,
-    from .household import announce  # household imports this module through the Add menu
                    again: bool = False, panel: bool = False) -> None:
+    from .household import announce  # household imports this module through the Add menu
     bot: HomebaseBot = interaction.client
     user_id = interaction.user.id
     try:
