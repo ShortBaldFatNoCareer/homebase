@@ -21,7 +21,8 @@ https://discord.com/oauth2/authorize?client_id=YOUR_APPLICATION_ID&scope=bot+app
 
 **3. Get your server's id.** In Discord: Settings > Advanced > turn on **Developer Mode**. Then right-click the server > **Copy Server ID**.
 
-**4. Run it** on a machine that stays on (a small VPS, a home server or a Raspberry Pi):
+**4. Run it** on a machine that stays on. To host it for free on Oracle Cloud, follow [Host it on Oracle](#host-it-on-oracle), then go to step 5.
+For your own server or Raspberry Pi:
 
 ```
 git clone https://github.com/ShortBaldFatNoCareer/homebase && cd homebase
@@ -78,6 +79,29 @@ computer can read them, along with everything else. `/fit delete_weight` removes
 
 The bot copies its database to `backups/` next to it every night and keeps 14. To restore, stop the bot, replace `homebase.db`
 with a backup (delete `homebase.db-wal` and `homebase.db-shm` if present) and start it again. Photos live in Discord, not in the backup.
+
+## Host it on Oracle
+
+The server is defined in `infra/` with Terraform, and the **deploy** workflow in GitHub Actions creates it and installs the bot.
+It uses only [Always Free](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) resources: a 1 GB Arm server, and storage for a copy of each nightly backup.
+
+1. In the Oracle console, open your profile > **API keys** > **Add API key**. Download the private key, press **Add**, and copy the configuration text it shows.
+2. Make a key for the server: `ssh-keygen -t ed25519 -N "" -f ~/.ssh/homebase`
+3. In GitHub, open the repository's **Settings** > **Environments** > **production** and add these secrets:
+
+   | Secret | Value |
+   |---|---|
+   | `OCI_CONFIG` | The configuration text from step 1 |
+   | `OCI_PRIVATE_KEY` | The whole private key file from step 1 |
+   | `SSH_PRIVATE_KEY` | The whole `~/.ssh/homebase` file |
+   | `DISCORD_TOKEN` | Your bot token |
+   | `GUILD_ID` | Your server id |
+
+   If you don't live in New York time, also add a `TIMEZONE` variable, such as `America/Chicago`.
+4. Open **Actions** > **deploy** > **Run workflow**. If Oracle is out of capacity, run it again with another data center or later.
+
+Run the workflow again to install a new version. To read the bot's log, find the server's address in the Oracle console, then run
+`ssh -i ~/.ssh/homebase ubuntu@ADDRESS "cd /opt/homebase && sudo docker compose logs --tail 50"`.
 
 ## Development
 
