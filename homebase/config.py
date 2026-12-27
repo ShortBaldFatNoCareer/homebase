@@ -10,6 +10,8 @@ class Config:
     guild_id: int
     tz: ZoneInfo
     db_path: Path
+    google_key: str = ""  # a service account's JSON key. Without these two there is just no Google Calendar
+    google_calendar: str = ""
 
 
 def _read_env_file(path: Path) -> None:
@@ -34,4 +36,5 @@ def load() -> Config:
         tz = ZoneInfo(os.environ.get("TIMEZONE") or "America/New_York")
     except Exception:
         raise SystemExit("TIMEZONE is not valid. Use a name like America/New_York.") from None
-    return Config(token, int(guild), tz, Path(os.environ.get("DB_PATH") or "data/homebase.db"))
+    return Config(token, int(guild), tz, Path(os.environ.get("DB_PATH") or "data/homebase.db"),
+                  os.environ.get("GOOGLE_SERVICE_ACCOUNT", "").strip(), os.environ.get("GOOGLE_CALENDAR_ID", "").strip())

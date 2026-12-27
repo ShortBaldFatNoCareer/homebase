@@ -159,7 +159,7 @@ def test_ics_rrule_matches_our_expansion(rule, start):
     until = start + timedelta(days=800)
     ours = [start + timedelta(days=i) for i in range(801) if recur.occurs_on(rule, start, start + timedelta(days=i))]
     begin = datetime.combine(start, datetime.min.time())
-    theirs = rrulestr(events._rrule(rule), dtstart=begin).between(begin, datetime.combine(until, datetime.min.time()), inc=True)
+    theirs = rrulestr(recur.to_rrule(rule), dtstart=begin).between(begin, datetime.combine(until, datetime.min.time()), inc=True)
     assert [d.date() for d in theirs] == ours
 
 

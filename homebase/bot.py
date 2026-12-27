@@ -15,7 +15,7 @@ from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "calendar", "guide", "rewards", "money", "dashboard"]
+COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "calendar", "google", "guide", "rewards", "money", "dashboard"]
 CHANNELS = ("guide", "dashboard", "calendar", "bills", "rewards", "home", "groceries", "photos")  # from top to bottom
 BOARDS = ("guide", "dashboard", "calendar", "bills", "rewards", "groceries")  # one living message each, and only the bot posts there
 OPEN_COMMANDS = {"setup", "join"}  # usable before you are a member; they do their own checks

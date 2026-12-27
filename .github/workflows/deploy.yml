@@ -31,10 +31,15 @@ jobs:
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           GUILD_ID: ${{ secrets.GUILD_ID }}
+          GOOGLE_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_SERVICE_ACCOUNT }}
+          GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
         run: |
           target=(--project "$PROJECT" --environment production --service wilson)
           for name in DISCORD_TOKEN GUILD_ID; do
             [ -n "${!name}" ] || { echo "::error::The $name secret is missing in GitHub."; exit 1; }
+          done
+          for name in DISCORD_TOKEN GUILD_ID GOOGLE_SERVICE_ACCOUNT GOOGLE_CALENDAR_ID; do
+            [ -n "${!name}" ] || continue # Google Calendar is optional
             printf '%s' "${!name}" | railway variable set "$name" --stdin --skip-deploys "${target[@]}" > /dev/null
           done
           railway up --ci "${target[@]}"

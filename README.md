@@ -52,6 +52,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Workouts | **💪 Workout**, or `/fit log` |
 | Bills | **✅ Paid** in #🧾・bills: how much, and who paid. **💸 Paid back** settles what one owes the other. Or `/bill add`, `/bill paid`, `/bill payback`, `/bill chart` |
 | Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
+| Google Calendar | [connect one](#connect-google-calendar) and plans go both ways |
 | Projects | **☰ More** > Projects, or `/project new`, `/project task`, `/project view` |
 | Photos | **📷 Add a photo** in #📸・photos, or `/photo add`, `/photo browse` |
 | Spend points | **🎁 Get** in #🎁・rewards, or `/store browse` |
@@ -102,6 +103,33 @@ Railway's [Free plan](https://docs.railway.com/pricing/free-plan) includes $5 of
 5. New accounts start with a 30-day trial. When it ends, choose the Free plan in Railway and run the workflow again. If you don't, Railway deletes the disk 30 days later.
 
 The bot's log is in Railway, under the **wilson** service.
+
+## Connect Google Calendar
+
+Optional and free. Plans then go both ways between #📅・calendar and one Google calendar the two of you share, within about two minutes.
+Wilson signs in as a robot with its own address. It sees only the calendar you share with it, never your other ones.
+
+**1. Make the robot** (on a computer, about five minutes)
+1. Open [Create a project](https://console.cloud.google.com/projectcreate), name it `wilson`, leave **Location** on **No organization** and press **Create**. No card is needed.
+2. Open the [Google Calendar API](https://console.cloud.google.com/apis/library/calendar-json.googleapis.com), check that `wilson` is picked at the top and press **Enable**.
+3. Open [Service accounts](https://console.cloud.google.com/iam-admin/serviceaccounts), press **Create service account**, name it `wilson`, press **Create and continue**, then **Done**. It needs no role.
+4. Copy its email address, then click it and open **Keys** > **Add key** > **Create new key** > **JSON** > **Create**. A file downloads. Treat it like a password.
+   If Google says that key creation is disabled, the project is inside an organization. Make it again with **No organization**.
+
+**2. Share a calendar with it**
+1. In [Google Calendar](https://calendar.google.com/calendar/r/settings/createcalendar) make a new calendar, for example `Our house`.
+2. In its settings, under **Shared with**, add the robot's address with **Make changes and see event details**. Add your partner the same way.
+3. Further down, under **Integrate calendar**, copy the **Calendar ID**.
+
+**3. Tell Wilson.** Add two [secrets in GitHub](../../settings/secrets/actions) and run the **deploy** workflow. On your own server they go in `.env`.
+
+| Secret | Value |
+|---|---|
+| `GOOGLE_SERVICE_ACCOUNT` | Everything in the downloaded file |
+| `GOOGLE_CALENDAR_ID` | The calendar ID, which ends in `@group.calendar.google.com` |
+
+A small line in #📅・calendar says that it works, or what is still wrong. Then delete the downloaded file.
+To disconnect, delete both secrets in GitHub and both variables in Railway. Nothing is removed on either side.
 
 ## Development
 

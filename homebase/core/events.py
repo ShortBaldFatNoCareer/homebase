@@ -73,8 +73,14 @@ def edit(conn, event_id: int, today: date, *, title: str | None = None, day: dat
             new["title"] = _title(title)
         if at is not None:
             new["time"] = _time(at)
+            if bool(new["time"]) != bool(old["time"]):
+                new["days"] = 1
         if location is not None:
             new["location"] = location.strip()[:100]
+        if day and not rule and old["rule"].startswith("rrule:"):
+            raise UserError("I can't move this one because of how it repeats. Move it in Google Calendar, or change how often it repeats too.")
+        if rule and conn.execute("SELECT 1 FROM google_events WHERE event_id=? AND instance=1", (event_id,)).fetchone():
+            raise UserError("This is one day of a series that was changed by itself in Google Calendar, so it can't repeat. Change the series instead.")
         if day or rule:
             seen = next_day(old, today) or date.fromisoformat(old["date"])
             new["rule"] = recur.parse(rule or recur.words(old["rule"], seen), day or seen)
@@ -82,14 +88,18 @@ def edit(conn, event_id: int, today: date, *, title: str | None = None, day: dat
             if day and not rule and new["date"] != day.isoformat():
                 raise UserError(f"This one repeats {recur.describe(old['rule'])}, and {day:%A %b} {day.day} doesn't fit that. "
                                 "Change how often it repeats too.")
-        done = _changes(old, new, today)
+        done = changes(old, new, today)
         if done:
-            conn.execute("UPDATE events SET title=:title, date=:date, time=:time, location=:location, rule=:rule WHERE id=:id", new)
+            if any(new[key] != old[key] for key in ("date", "time", "rule")):
+                new["skips"] = ""  # they belonged to the old times
+            conn.execute("UPDATE events SET title=:title, date=:date, time=:time, days=:days, location=:location, rule=:rule, skips=:skips "
+                         "WHERE id=:id", new)
             drop_copy(conn, event_id)
     return old, done
 
 
-def _changes(old: dict, new: dict, today: date) -> list[str]:
+def changes(old, new, today: date) -> list[str]:
+    """A line for each difference people can see."""
     before, after = (when(row, next_day(row, today) or date.fromisoformat(row["date"])) for row in (old, new))
     out = []
     if new["title"] != old["title"]:
@@ -104,7 +114,13 @@ def _changes(old: dict, new: dict, today: date) -> list[str]:
 
 
 def when(row, day: date) -> str:
-    return f"{day:%a %b} {day.day}, {clock_text(row['time']) if row['time'] else 'all day'}"
+    return f"{day:%a %b} {day.day}, {clock_text(row['time']) if row['time'] else 'all day'}{until(row, day)}"
+
+
+def until(row, day: date) -> str:
+    """" until Sun Jan 17" for something that starts on `day` and lasts for days, otherwise nothing."""
+    last = day + timedelta(days=_span(row) - 1)
+    return f" until {last:%a %b} {last.day}" if last > day else ""
 
 
 def get(conn, event_id: int):
@@ -160,24 +176,39 @@ def forget_copy(conn, discord_event_id: int) -> None:
 
 # ---- when things happen
 
-def _falls_on(row, day: date) -> bool:
-    return recur.occurs_on(row["rule"], date.fromisoformat(row["date"]), day)
+def _span(row) -> int:
+    """How many days it is on the calendar. A party until 2 AM is one."""
+    if not row["time"]:
+        return row["days"]
+    if row["minutes"] <= 1440:
+        return 1
+    return (int(row["time"][:2]) * 60 + int(row["time"][3:]) + row["minutes"] - 1) // 1440 + 1
+
+
+def _next_start(row, day: date) -> date | None:
+    found = recur.next_on(row["rule"], date.fromisoformat(row["date"]), day)
+    while found and found.isoformat() in row["skips"]:
+        found = recur.next_on(row["rule"], date.fromisoformat(row["date"]), found + timedelta(days=1))
+    return found
 
 
 def next_day(row, day: date) -> date | None:
-    """The first occurrence on or after `day`."""
-    return recur.next_on(row["rule"], date.fromisoformat(row["date"]), day)
+    """The day the next occurrence starts. One that is still going on `day` counts, so it can be in the past."""
+    return _next_start(row, day - timedelta(days=_span(row) - 1))
 
 
 def ahead(conn, day: date) -> list[tuple]:
-    """(next date, event row) for everything that still happens on or after `day`, soonest first. A series is there once."""
+    """(next date, event row) for everything that still happens on or after `day`, soonest first. A series is there once,
+    and something still going has the day it started."""
     found = [(when, row) for row in active(conn) if (when := next_day(row, day))]
     return sorted(found, key=lambda pair: (pair[0], pair[1]["time"] or "", pair[1]["title"], pair[1]["id"]))
 
 
 def on_day(conn, day: date) -> list:
-    """All-day events first, then by time."""
-    return sorted((r for r in active(conn) if _falls_on(r, day)), key=lambda r: (r["time"] or "", r["title"]))
+    """All-day events first, then by time. On its later days, something that lasts for days is an all-day event."""
+    found = [(next_day(row, day), row) for row in active(conn)]
+    rows = [row if start == day else {**row, "time": None} for start, row in found if start and start <= day]
+    return sorted(rows, key=lambda r: (r["time"] or "", r["title"]))
 
 
 def upcoming(conn, today: date, days: int = 7) -> list[tuple]:
@@ -188,7 +219,7 @@ def upcoming(conn, today: date, days: int = 7) -> list[tuple]:
 def start_end(row, day: date, tz: tzinfo) -> tuple[datetime, datetime]:
     """Aware start and end. All-day events run midnight to midnight."""
     if row["time"] is None:
-        return datetime.combine(day, time(), tz), datetime.combine(day + timedelta(days=1), time(), tz)
+        return datetime.combine(day, time(), tz), datetime.combine(day + timedelta(days=row["days"]), time(), tz)
     start = datetime.combine(day, time.fromisoformat(row["time"]), tz)
     end = (start.astimezone(timezone.utc) + timedelta(minutes=row["minutes"])).astimezone(tz)
     return start, end
@@ -196,9 +227,9 @@ def start_end(row, day: date, tz: tzinfo) -> tuple[datetime, datetime]:
 
 def next_occurrence(row, now: datetime) -> date | None:
     """Date of the first occurrence that hasn't started yet."""
-    day = next_day(row, now.date())
+    day = _next_start(row, now.date())
     if day and start_end(row, day, now.tzinfo)[0].timestamp() <= now.timestamp():
-        day = next_day(row, day + timedelta(days=1))
+        day = _next_start(row, day + timedelta(days=1))
     return day
 
 
@@ -263,25 +294,23 @@ def _fold(line: str) -> str:
     return "\r\n".join([*parts, current])
 
 
-def _rrule(rule: str) -> str | None:
-    kind, _, arg = rule.partition(":")
-    if kind == "daily":
-        return "FREQ=DAILY"
-    if kind == "every":
-        return f"FREQ=DAILY;INTERVAL={arg}"
-    if kind == "weekly":
-        return "FREQ=WEEKLY;BYDAY=" + ",".join(d[:2].upper() for d in arg.split(","))
-    # days some months lack: take the last of the candidates that exists, matching our clamping
-    if kind == "monthly":
-        if int(arg) <= 28:
-            return f"FREQ=MONTHLY;BYMONTHDAY={arg}"
-        return f"FREQ=MONTHLY;BYMONTHDAY={','.join(map(str, range(28, int(arg) + 1)))};BYSETPOS=-1"
-    if kind == "yearly":
-        month, day = (int(p) for p in arg.split("-"))
-        if (month, day) == (2, 29):
-            return "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1"
-        return f"FREQ=YEARLY;BYMONTH={month};BYMONTHDAY={day}"
-    return None
+def recurrence(row, tz: tzinfo) -> list[str]:
+    """The lines that say when it repeats, for a calendar file or Google. [] for once."""
+    rrule = recur.to_rrule(row["rule"])
+    if rrule is None:
+        return []
+
+    def last_moment(match) -> str:  # a repeat with a clock time has to end at a moment, in UTC
+        end = datetime.combine(date.fromisoformat(match[1]), time(23, 59, 59), tz)
+        return f"UNTIL={end.astimezone(timezone.utc):%Y%m%dT%H%M%SZ}"
+
+    out = ["RRULE:" + (re.sub(r"UNTIL=(\d{8})", last_moment, rrule) if row["time"] else rrule)]
+    skipped = [day.replace("-", "") for day in row["skips"].split(",") if day]
+    if skipped and row["time"]:
+        out.append(f"EXDATE;TZID={tz}:" + ",".join(f"{day}T{row['time'].replace(':', '')}00" for day in skipped))
+    elif skipped:
+        out.append("EXDATE;VALUE=DATE:" + ",".join(skipped))
+    return out
 
 
 def _offset(delta: timedelta) -> str:
@@ -327,9 +356,8 @@ def to_ics(conn, now: datetime) -> str:
             start, end = start_end(row, day, tz)
             out += [f"DTSTART;TZID={tz}:{start:%Y%m%dT%H%M%S}", f"DTEND;TZID={tz}:{end:%Y%m%dT%H%M%S}"]
         else:
-            out += [f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=1):%Y%m%d}"]
-        if rrule := _rrule(row["rule"]):
-            out.append(f"RRULE:{rrule}")
+            out += [f"DTSTART;VALUE=DATE:{day:%Y%m%d}", f"DTEND;VALUE=DATE:{day + timedelta(days=row['days']):%Y%m%d}"]
+        out += recurrence(row, tz)
         if row["location"]:
             out.append(f"LOCATION:{_escape(row['location'])}")
         if row["note"]:
