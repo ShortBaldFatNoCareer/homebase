@@ -26,7 +26,7 @@ Audience: two people on phones. Every daily action must be one tap or one short 
 **Shared goal**: a joint pot both contribute points to (e.g. "Weekend trip, 2000 pts").
 **Meals**: weekly plan by date+slot (breakfast/lunch/dinner), optional cook; recipes with ingredients; "add ingredients to grocery list". Marking dinner cooked earns points.
 **Groceries**: shared list with check-off buttons, dedupes case-insensitively, clear bought.
-**Fitness**: log workout (type, minutes, note), optional weight/measurement log (private), weekly workout target per person.
+**Fitness**: log workout (type, minutes, note), optional weight/measurement log (private), weekly workout target per person, a workout plan and a food log (23).
 **Bills**: name, amount (may vary), due rule, autopay flag, who pays; mark paid (records the actual amount); reminders 3 days/1 day/day of/overdue. Monthly spend graph by category.
 **Calendar**: events with date/time/location, optional recurrence; daily agenda; mirrored as a native Discord scheduled event when possible.
 **Projects**: project with tasks (points each), progress bar, notes, status.
@@ -52,7 +52,7 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 5. **Bills** are reminders, a record and one total of who owes whom (22). Reminders: 3 days, 1 day, day of, then one line in the digest. Autopay: only a day-of "confirm the amount".
 6. **Away**: `/away` for one person or the household, max 30 days, may start up to 3 days ago. Household away: chores hidden and moved to the return day, streaks freeze.
    One person away: their streak freezes, rotation skips them, their assigned chores show as "anyone".
-7. **Channels**: #guide, #dashboard, #calendar, #bills, #rewards and #groceries (bot-only posts, one living message each), #home (talk, digest, activity, recap, commands), #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
+7. **Channels**: #guide, #dashboard, #calendar, #bills, #rewards, #fitness and #groceries (bot-only posts, one living message each), #home (talk, digest, activity, recap, commands), #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
    top level: /setup /join /me /undo /away /recap. Cut: reward stock and cooldown, albums, body measurements.
 8. **Time**: household day rolls over at 03:00 local. No pings 21:00-08:00. Digest 08:00 (catch-up window 6 h). Recap Sunday 19:00 (until Monday 23:59). Jobs keyed (job, period).
 9. **Security**: GUILD_ID required, max 2 members, every command/button/modal gated on guild + membership. `/join` for the first person needs Manage Server;
@@ -90,3 +90,14 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 26. **Google Calendar**: one shared calendar, both ways, through a service account that sees only that calendar. Each thing (title, place, when) that changed on one side
     is copied to the other. If both changed the same one, Google's stays. A removal wins over an edit. Google is never the reason an event disappears unless Google
     says that very event is gone. Events marked private there are never shown here. What was compared and why is in `docs/GOOGLE_CALENDAR.md`.
+27. **Workout plans and food** have one room, and everything tapped there is answered privately.
+    - A plan is one piece of text with one format, for the plans to start from, your own and changing either. It is parsed when it's read.
+    - The next day of the plan follows from the newest workout logged from it, so nothing about the rotation is stored and an undo needs nothing extra.
+      Changing a plan keeps your place in it, and a new plan starts at its first day. A missed day simply waits: nobody is told and nothing is lost.
+    - A planned workout is logged by the same rules as any other, so it pays the same and has the same caps (3).
+    - Both people see the name of the day, unless its owner keeps the plan private: then it is stored as "Workout", so that no post, undo or recap can name it.
+      Exercises, the weights lifted, personal bests, calories and protein are self-only like body weight (4).
+    - Food earns nothing and has no targets, totals, streaks or reminders, so that it never turns into a score. It is private until its owner shares it,
+      which is asked once. Then the room shows what they had that day and their water. It is never posted, pinged about, or in the digest, tuck-in or recap.
+    - Calories and protein are off until someone turns them on for themselves, and aren't kept while they're off.
+    - The plans to start from are gentle and general, and a new plan always comes with a line that says they aren't medical advice.
