@@ -88,7 +88,7 @@ class UnpayButton(ui.GatedButton, template=r"hb:bill:unpay:(?P<id>\d+):(?P<rev>\
             raise UserError("That payment has already changed.")
         name = bills.unpay(bot.conn, self.instance_id, bot.now())
         bot.refresh_dashboard()
-        await interaction.response.send_message(f"↩️ {_name(name)} is open again.")
+        await interaction.response.edit_message(content=f"↩️ {_name(name)} is open again.", view=None)
 
 
 class Bills(commands.Cog):

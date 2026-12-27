@@ -113,7 +113,8 @@ class TogetherButton(ui.GatedButton, template=r"hb:chore:together:(?P<id>\d+):(?
         bot = interaction.client
         result = chores.together(bot.conn, self.instance_id, self.rev, bot.now())
         view = ui.persistent(UndoButton(self.instance_id, result["rev"]))
-        await interaction.response.edit_message(content=done_text(bot, result), view=view)
+        thanks = [line for line in interaction.message.content.splitlines() if line.startswith("💛 ")]
+        await interaction.response.edit_message(content="\n".join([done_text(bot, result), *thanks]), view=view)
         await celebrate(bot, result["paid"])
         bot.refresh_dashboard()
 

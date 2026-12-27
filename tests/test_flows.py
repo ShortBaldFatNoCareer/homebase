@@ -238,8 +238,11 @@ class FakeDiscord:
                 del self.messages[mid]
                 return None
             return self.messages[mid]
+        if (method, path) == ("GET", "/channels/{channel_id}/messages"):
+            return [m for m in reversed(self.messages.values()) if m["channel_id"] == url[2].split("?")[0]]
         if (method, path) == ("PUT", "/channels/{channel_id}/messages/pins/{message_id}"):
             self.messages[int(url[-1])]["pinned"] = True
+            self.store(url[2], {}, [])["type"] = 6  # Discord's own notice about the pin
             return None
         if path == "/guilds/{guild_id}/scheduled-events":
             eid = next(self.ids)
@@ -890,9 +893,16 @@ def test_dashboard_buttons_leave_nothing_in_wilsons_room(run):
         assert twice.ephemeral and "already taken care of" in twice.text
         assert "Paid" not in labels(await redraw(bot, fake))
         await fake.click(ANN, paid, "Undo")
-        assert "Rent $1,200.00, due today" in shown(await redraw(bot, fake))
+        board = await redraw(bot, fake)
+        assert "Rent $1,200.00, due today" in shown(board)
+        fake.fail_posts = True  # the answer, and so its Undo, stays with whoever tapped
+        rent = await fake.click(BEN, board, "Paid")
+        fake.fail_posts = False
+        await fake.click(BEN, rent.messages[-1], "Undo")
+        assert "open again" in rent.messages[-1]["content"]
+        assert [m["id"] for m in fake.in_channel("dashboard")] == [board["id"]]
 
-    run(scenario)
+    run(scenario, expected=("could not post",))
 
 
 def test_cooked_button_pays_once_and_undo_checks_the_version(run):
@@ -1005,6 +1015,10 @@ def test_more_menu_tells_home_what_changed(run):
         assert points.balance(conn, ANN) == 50
         await form("Shared goal", "20")
         assert "Ann added 20 to **Trip**: 20/60" in home() and points.balance(conn, ANN) == 30
+        stale = await fake.click(ANN, menu, "Shared goal")
+        store.cancel_goal(conn, bot.now())
+        store.create_goal(conn, "Sofa", 90, bot.now())
+        assert "saving for Sofa now" in (await fake.submit(ANN, stale, "20")).text and points.balance(conn, ANN) == 50
 
         # Away: a bad answer, just me, home early, then both of us
         assert "me or both" in (await form("Away", "Sam", "friday")).text
@@ -1060,7 +1074,7 @@ def test_digest_that_could_not_be_posted_is_retried(run):
         fake.clock[0], fake.fail_posts = morning, True
         bot.jobs = [j for j in bot.jobs if j.name == "digest"]
         await bot.run_due_jobs(morning)
-        assert len(fake.in_channel("home")) == 1  # only the welcome from /setup
+        assert [m["type"] for m in fake.in_channel("home")] == [0, 6]  # only the welcome from /setup, and the note that it was pinned
         fake.fail_posts = False
         await bot.run_due_jobs(morning + timedelta(minutes=1))
         assert "Good morning" in fake.in_channel("home")[-1]["embeds"][0]["title"]
@@ -1439,6 +1453,7 @@ def test_thanks_joins_the_post_once_and_undo_still_works(run):
         await fake.click(BEN, again, "Thanks")
         await fake.click(BEN, again, "We did it together")
         assert "Ann & Ben did" in again["content"] and labels(again) == ["Undo"]
+        assert again["content"].count("💛 Ben says thanks") == 1
         assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 10
         await bot.get_cog("Notes").tuck_in(bot.today())
         assert "💛 2 thank-yous" in fake.in_channel("home")[-1]["embeds"][0]["description"]

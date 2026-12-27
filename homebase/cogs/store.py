@@ -137,9 +137,9 @@ async def start_goal(interaction: discord.Interaction, name: str, target: int) -
     await changed(interaction, f"🎯 New shared goal: **{escape_markdown(goal['name'])}**, {target} points.")
 
 
-async def add_to_goal(interaction: discord.Interaction, amount: int) -> None:
+async def add_to_goal(interaction: discord.Interaction, amount: int, goal_id: int | None = None) -> None:
     bot: HomebaseBot = interaction.client
-    goal = store.contribute(bot.conn, interaction.user.id, amount, bot.now())
+    goal = store.contribute(bot.conn, interaction.user.id, amount, bot.now(), goal_id)
     who = escape_markdown(db.member_name(bot.conn, interaction.user.id))
     text = f"🎯 {who} added {goal['added']} to **{escape_markdown(goal['name'])}**: {goal['total']}/{goal['target']}."
     reached = goal["status"] == "reached"
@@ -160,7 +160,7 @@ async def open_goal(interaction: discord.Interaction) -> None:
         have = points.balance(conn, interaction.user.id)
         form = Form(f"Save for {goal['name']}", (
             Field(f"How many points? You have {have}", f"{goal['total']} of {goal['target']} so far", True, 6),),
-            lambda sent, amount: add_to_goal(sent, whole_number(amount, 0)))
+            lambda sent, amount: add_to_goal(sent, whole_number(amount, 0), goal["id"]))
     else:
         form = Form("Start a shared goal", (
             Field("What are you saving for?", "Weekend trip", True, 80), Field("How many points?", "2000", True, 6)),

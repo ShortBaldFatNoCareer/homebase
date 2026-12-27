@@ -181,12 +181,14 @@ def create_goal(conn, name: str, target: int, now: datetime) -> dict:
     return _goal(conn, goal_id)
 
 
-def contribute(conn, user_id: int, amount: int, now: datetime) -> dict:
-    """Pay into the goal, never past its target. Returns the goal plus `added`."""
+def contribute(conn, user_id: int, amount: int, now: datetime, goal_id: int | None = None) -> dict:
+    """Pay into the goal, never past its target. `goal_id` is the one they were shown. Returns the goal plus `added`."""
     if amount <= 0:
         raise UserError("Add at least 1 point.")
     with db.tx(conn):
         goal = _require_goal(conn)
+        if goal_id not in (None, goal["id"]):
+            raise UserError(f"You're saving for {goal['name']} now. Open Shared goal again to add to it.")
         added = min(amount, goal["target"] - goal["total"])
         cid = conn.execute("INSERT INTO goal_contributions(goal_id,user_id,amount,created_at) VALUES(?,?,?,?)",
                            (goal["id"], user_id, added, clock.utc_text(now))).lastrowid

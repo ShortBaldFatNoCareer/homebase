@@ -228,6 +228,9 @@ class Dashboard(commands.Cog):
             return
         try:
             await channel.get_partial_message(int(db.get_setting(conn, "dashboard:message"))).pin()
+            async for message in channel.history(limit=5):
+                if message.type is discord.MessageType.pins_add:  # Discord's own notice about the pin
+                    await message.delete()
         except discord.HTTPException:
             log.info("couldn't pin the dashboard; pin it by hand if you like")
         if old:
