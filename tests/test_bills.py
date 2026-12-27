@@ -7,7 +7,7 @@ import pytest
 from homebase.bot import HomebaseBot
 from homebase.cogs.bills import PaidButton, UnpayButton
 from homebase.config import Config
-from homebase.core import bills
+from homebase.core import bills, recur
 from homebase.core.errors import UserError
 
 from .conftest import ANN, BEN, TZ
@@ -48,6 +48,22 @@ def test_add_rejects_duplicates_and_strangers(conn):
         with pytest.raises(UserError):
             bills.add(conn, kwargs.pop("name"), 100, "once", date(2027, 1, 20), **kwargs)
     assert len(bills.active_bills(conn)) == 1
+
+
+def test_undo_leaves_one_open_even_after_the_next_date_moved(conn, now):
+    bill = rent(conn)
+    row = open_one(conn)
+    bills.pay(conn, row["id"], 0, ANN, None, now)
+    bills.edit(conn, bill, now.date(), rule="monthly:5", start=date(2027, 1, 5))
+    bills.unpay(conn, row["id"], now)
+    assert open_one(conn)["id"] == row["id"]
+
+
+def test_a_rule_moves_with_its_day():
+    for rule, day, new in (("monthly:31", date(2027, 2, 10), "monthly:10"), ("yearly:02-29", date(2027, 3, 5), "yearly:03-05"),
+                           ("weekly:mon", date(2027, 1, 13), "weekly:wed"), ("weekly:mon,thu", date(2027, 1, 13), "weekly:mon,thu"),
+                           ("every:14", date(2027, 1, 13), "every:14"), ("once", date(2027, 1, 13), "once")):
+        assert recur.moved(rule, day) == new
 
 
 def test_once_bill_does_not_repeat(conn, now):
