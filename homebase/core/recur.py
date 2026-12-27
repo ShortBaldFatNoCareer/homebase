@@ -35,6 +35,8 @@ def _words(text: str, day: date | None) -> str | None:
         return f"every:{int(match[1]) * (7 if match[2] == 'week' else 1)}"
     if match := re.fullmatch(r"month(?:ly)?(?: day)? (\d+)(?:st|nd|rd|th)?", said):
         return f"monthly:{match[1]}"
+    if match := re.fullmatch(r"year(?:ly)? (\d+-\d+)", said):
+        return f"yearly:{match[1]}"
     picked = [_weekday(w) for w in words]
     return "weekly:" + ",".join(picked) if picked and all(picked) else None
 
@@ -98,16 +100,20 @@ def next_after(rule: str, due: date, done: date) -> date | None:
     return on_or_after(rule, max(due, done) + timedelta(days=1))
 
 
-def occurs_on(rule: str, start: date, day: date) -> bool:
-    """For calendar events: does a series starting on `start` fall on `day`?"""
-    if day < start:
-        return False
+def next_on(rule: str, start: date, day: date) -> date | None:
+    """For calendar events: when a series starting on `start` first falls on or after `day`."""
+    if day <= start:
+        return start
     kind, _, arg = rule.partition(":")
-    if kind == "once" or day == start:
-        return day == start
+    if kind == "once":
+        return None
     if kind == "every":
-        return (day - start).days % int(arg) == 0
-    return on_or_after(rule, day) == day
+        return day + timedelta(days=(start - day).days % int(arg))
+    return on_or_after(rule, day)
+
+
+def occurs_on(rule: str, start: date, day: date) -> bool:
+    return day >= start and next_on(rule, start, day) == day
 
 
 def describe(rule: str) -> str:
@@ -121,3 +127,15 @@ def describe(rule: str) -> str:
     if kind == "yearly":
         return f"yearly on {arg}"
     return {"once": "one time", "daily": "every day"}[kind]
+
+
+def words(rule: str, day: date) -> str:
+    """The rule as a person would put it, given a day it falls on. `parse` reads it back as the same schedule."""
+    plain = ("once", "every day", "every week", "every 2 weeks", "every month", "every year", describe(rule))
+    for text in plain:
+        try:
+            if parse(text, day) == rule:
+                return text
+        except UserError:
+            pass
+    return describe(rule)

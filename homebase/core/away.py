@@ -35,3 +35,8 @@ def is_away(conn, user_id: int, day: date) -> bool:
     """True if this person, or the whole household, is away."""
     d = day.isoformat()
     return conn.execute("SELECT 1 FROM away WHERE (user_id IS NULL OR user_id=?) AND ? BETWEEN start AND end", (user_id, d)).fetchone() is not None
+
+
+def ahead(conn, day: date) -> list:
+    """Time away that isn't over by `day`, soonest first."""
+    return conn.execute("SELECT DISTINCT user_id, start, end FROM away WHERE end>=? ORDER BY start, end", (day.isoformat(),)).fetchall()

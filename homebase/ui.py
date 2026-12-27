@@ -1,13 +1,19 @@
 """Shared Discord building blocks. Every button, view and modal goes through these so the member gate always applies."""
+import logging
+from collections.abc import Callable
 from datetime import date, timedelta
 
 import discord
 from discord import app_commands
 
-from .bot import report_error, say
+from .bot import BOARDS, report_error, say
+from .core import db
 from .core.errors import UserError
 
+log = logging.getLogger("homebase")
+
 COLOR = discord.Color(0x5B8DEF)
+FORMAT = "v2"  # the dashboard was an embed before this; a message can't change over, so the old one is replaced
 
 
 class GatedButton(discord.ui.DynamicItem[discord.ui.Button], template=r"hb:unused"):
@@ -63,12 +69,63 @@ def persistent_layout(*items: discord.ui.Item) -> discord.ui.LayoutView:
     return view
 
 
+async def keep_message(bot, room: str, view: discord.ui.LayoutView, picture: Callable[[], discord.File], *, unchanged: bool = False) -> None:
+    """Edit a room's one living message, or post and pin a new one if it is gone or still in the old format. One caller at a time.
+
+    `unchanged` only checks that the message is still there.
+    """
+    conn, channel = bot.conn, bot.home_channel(room)
+    current = db.get_setting(conn, f"{room}:message")
+    usable = current and db.get_setting(conn, f"{room}:format") == FORMAT
+    if usable:
+        message = channel.get_partial_message(int(current))
+        try:
+            if unchanged:
+                await message.fetch()
+            else:
+                await message.edit(view=view, attachments=[picture()], allowed_mentions=discord.AllowedMentions.none())
+        except discord.NotFound:
+            usable = False
+    if not usable:
+        # the nonce makes Discord hand back the same message if we stop before its id is stored and post again
+        message = await channel.send(view=view, file=picture(), silent=True, nonce=f"{room[:4]}{current}")
+        with db.tx(conn):
+            db.set_setting(conn, f"{room}:message", message.id)
+            db.set_setting(conn, f"{room}:format", FORMAT)
+            db.set_setting(conn, f"{room}:replaced", current or "")
+    await _tidy(conn, channel, room)
+
+
+async def _tidy(conn, channel: discord.TextChannel, room: str) -> None:
+    """Pin a new living message and delete the one it replaced. Tried on every refresh until both are done."""
+    old = db.get_setting(conn, f"{room}:replaced")
+    if old is None:
+        return
+    try:
+        await channel.get_partial_message(int(db.get_setting(conn, f"{room}:message"))).pin()
+        async for message in channel.history(limit=5):
+            if message.type is discord.MessageType.pins_add:  # Discord's own notice about the pin
+                await message.delete()
+    except discord.HTTPException:
+        log.info("couldn't pin the message in #%s; pin it by hand if you like", room)
+    if old:
+        try:
+            await channel.get_partial_message(int(old)).delete()
+        except discord.NotFound:
+            pass
+    conn.execute("DELETE FROM settings WHERE key=?", (f"{room}:replaced",))
+
+
+def on_board(interaction: discord.Interaction) -> bool:
+    """In a room where only its one living message may stay."""
+    return interaction.channel_id in [room.id for name in BOARDS if (room := interaction.client.home_channel(name))]
+
+
 async def tell_both(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None) -> None:
-    """Reply where both people see it: right here, or in #home from Wilson's room, where only the dashboard may stay."""
+    """Reply where both people see it: right here, or in #home from a room where only its one living message may stay."""
     bot = interaction.client
     extra = {"view": view} if view else {}
-    room = bot.home_channel("dashboard")
-    if room is None or room.id != interaction.channel_id:
+    if not on_board(interaction):
         await say(interaction, text, ephemeral=False, **extra)
         return
     if not interaction.response.is_done():
@@ -104,12 +161,12 @@ def clip(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
-def lines(rows: list[str], limit: int = 1024, empty: str = "Nothing here yet.") -> str:
-    """Join lines within an embed limit, ending with '…and N more' when cut."""
+def lines(rows: list[str], limit: int = 1024, empty: str = "Nothing here yet.", most: int | None = None) -> str:
+    """Join lines within an embed limit, and at most `most` of them, ending with '…and N more' when cut."""
     out, used = [], 0
     for index, row in enumerate(rows):
         row = clip(row, 300)
-        if used + len(row) + 1 > limit - 20:
+        if index == most or used + len(row) + 1 > limit - 20:
             out.append(f"…and {len(rows) - index} more")
             break
         out.append(row)

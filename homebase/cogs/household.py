@@ -1,4 +1,5 @@
 """/setup, /join, /me, /away, and the shared level-up and achievement announcements."""
+import asyncio
 import logging
 from datetime import timedelta
 from typing import Literal
@@ -8,7 +9,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import ui
-from ..bot import CHANNELS, HomebaseBot
+from ..bot import BOARDS, CHANNELS, HomebaseBot
 from ..core import achievements, away, chores, db, household, points, store, wilson
 from ..core.errors import UserError
 from .quick import AddButton, Field, Form, HelpButton, QuickModal
@@ -19,6 +20,7 @@ CATEGORY = "🐾 Wilson's House"
 # internal key -> (name, topic), used only when the channel is first made so renames stick
 LOOKS = {
     "dashboard": ("🐾・wilsons-spot", "Today at a glance, with Wilson. Tap the buttons."),
+    "calendar": ("📅・calendar", "What's coming up. Tap to add something."),
     "home": ("🏡・living-room", "What's happening at home. Chat away."),
     "groceries": ("🛒・groceries", "The shopping list. Tap things as they go in the cart."),
     "photos": ("📸・photo-wall", "Our pictures."),
@@ -53,12 +55,49 @@ async def _overwrites(bot: HomebaseBot, guild: discord.Guild, channel: str) -> d
             member = await guild.fetch_member(row["user_id"])
         except discord.NotFound:
             continue
-        out[member] = discord.PermissionOverwrite(view_channel=True, send_messages=channel != "dashboard")
+        out[member] = discord.PermissionOverwrite(view_channel=True, send_messages=channel not in BOARDS)
     return out
+
+
+async def _make_channel(bot: HomebaseBot, guild: discord.Guild, name: str, category: discord.CategoryChannel | None):
+    overwrites = await _overwrites(bot, guild, name)
+    if name == "category":
+        channel = await guild.create_category(CATEGORY, overwrites=overwrites)
+    else:
+        title, topic = LOOKS[name]
+        # one we made but lost track of, by stopping halfway or going back to an older backup, is taken up again
+        channel = (discord.utils.get(guild.text_channels, name=title, category=category)
+                   or await guild.create_text_channel(title, topic=topic, category=category, overwrites=overwrites))
+    db.set_setting(bot.conn, f"channel:{name}", channel.id)
+    board = bot.home_channel("dashboard")
+    if name == "calendar" and bot.home_channel("home") and board and board.category_id == channel.category_id:
+        await channel.move(after=board)  # made after the others it lands at the bottom, where nobody would find it
+    return channel
+
+
+async def add_new_rooms(bot: HomebaseBot) -> None:
+    """Give a house that is already set up the rooms an update brought. One that was deleted stays away until /setup. Never raises."""
+    async with bot.get_cog("Household").lock:
+        guild, stored = bot.get_guild(bot.cfg.guild_id), db.get_setting(bot.conn, "channel:category")
+        category = guild.get_channel(int(stored)) if guild and stored else None
+        if category is None:
+            return
+        try:
+            for name in CHANNELS:
+                if db.get_setting(bot.conn, f"channel:{name}") is None:
+                    await _make_channel(bot, guild, name, category)
+                    bot.refresh_dashboard()
+        except discord.HTTPException:
+            log.warning("could not make a new room; run /setup", exc_info=True)
 
 
 async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool) -> dict:
     """Bring the category and channels up to date. With create=True, make whatever is missing. Returns them by key."""
+    async with bot.get_cog("Household").lock:
+        return await _sync_channels(bot, guild, create)
+
+
+async def _sync_channels(bot: HomebaseBot, guild: discord.Guild, create: bool) -> dict:
     have = guild.me.guild_permissions
     if not all(getattr(have, name) for name in NEEDS):
         raise UserError(NO_PERMS)
@@ -71,13 +110,7 @@ async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool)
             if channel is not None:
                 await channel.edit(overwrites=await _overwrites(bot, guild, name))
             elif create:
-                overwrites = await _overwrites(bot, guild, name)
-                if name == "category":
-                    channel = await guild.create_category(CATEGORY, overwrites=overwrites)
-                else:
-                    title, topic = LOOKS[name]
-                    channel = await guild.create_text_channel(title, topic=topic, category=category, overwrites=overwrites)
-                db.set_setting(bot.conn, f"channel:{name}", channel.id)
+                channel = await _make_channel(bot, guild, name, category)
             if name == "category":
                 category = channel
             made[name] = channel
@@ -119,7 +152,7 @@ async def join_house(interaction: discord.Interaction, person: discord.abc.User)
         if not db.members(bot.conn) and person.id != actor.id:
             household.join(bot.conn, actor.id, actor.id, actor.display_name, bot.now(), manage)
         household.join(bot.conn, actor.id, person.id, person.display_name, bot.now(), manage)
-    await interaction.response.defer()  # after the rules, so a refusal stays private
+    await interaction.response.defer(ephemeral=ui.on_board(interaction))  # after the rules, so a refusal stays private
     note = ""
     try:
         await sync_channels(bot, interaction.guild, create=False)
@@ -128,7 +161,7 @@ async def join_house(interaction: discord.Interaction, person: discord.abc.User)
         note = "\nI couldn't update channel access. Run /setup to fix that."
     bot.refresh_dashboard()
     look = f" Say hi to Wilson in {bot.where('home')}." if bot.home_channel("home") else ""
-    await interaction.followup.send(f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}")
+    await ui.tell_both(interaction, f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}")
 
 
 class SetupView(ui.GatedView):
@@ -251,6 +284,11 @@ class ComeHomeView(ui.GatedView):
 class Household(commands.Cog):
     def __init__(self, bot: HomebaseBot):
         self.bot = bot
+        self.lock = asyncio.Lock()  # one at a time makes or changes rooms, so none is made twice
+
+    @commands.Cog.listener()
+    async def on_ready(self) -> None:  # again after a long disconnect
+        await add_new_rooms(self.bot)
 
     @app_commands.command(description="Create the household channels")
     @app_commands.default_permissions(manage_guild=True)

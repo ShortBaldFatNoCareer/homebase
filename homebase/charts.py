@@ -2,22 +2,33 @@
 
 Object-oriented matplotlib only (no pyplot), so rendering is safe off the event loop.
 """
-from datetime import date
+import calendar
+from datetime import date, timedelta
+from functools import cache
 from io import BytesIO
 
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties, findfont, get_font
+from matplotlib.patches import FancyBboxPatch, Rectangle
+from matplotlib.textpath import text_to_path
 from matplotlib.ticker import FuncFormatter, MaxNLocator
 
 SURFACE, INK, MUTED, GRID = "#1e1f22", "#f2f3f5", "#b5bac1", "#383a40"
 # Fixed order, checked with the dataviz palette validator against SURFACE (dark mode).
 PALETTE = ("#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263")
 MAX_ROWS = 10
+FONT = FontProperties(family="DejaVu Sans")  # comes with matplotlib, so it looks the same everywhere
+GLYPHS = {code for code in get_font(findfont(FONT)).get_charmap() if code < 0x2190 and chr(code).isprintable()}  # what it can draw, without its stray emoji
+
+
+def _plain(value: str) -> str:
+    """Only what the font can draw, on one line. Emoji and scripts it lacks would come out as empty boxes."""
+    return " ".join("".join(c if ord(c) in GLYPHS else " " if c.isspace() else "" for c in str(value)).split())
 
 
 def _text(value: str, limit: int = 24) -> str:
-    """A label safe to draw: no emoji (the font lacks them), no mathtext, not too long."""
-    plain = "".join(c for c in str(value) if ord(c) < 0x2190 or 0x3000 <= ord(c) < 0xD800)
-    plain = " ".join(plain.split()).lstrip("_") or "?"  # a leading _ hides a legend entry
+    """A label safe to draw: no emoji, no mathtext, not too long."""
+    plain = _plain(value).lstrip("_") or "?"  # a leading _ hides a legend entry
     if len(plain) > limit:
         plain = plain[: limit - 1].rstrip() + "…"
     return plain.replace("$", r"\$")
@@ -235,3 +246,93 @@ def earnings_mix(data: dict[str, int]) -> BytesIO:
     _rows(ax, [_text(k.capitalize(), 18) for k, _ in items], [v for _, v in items],
           [f"{v:,} pts ({v / total:.0%})" for _, v in items], max(v for _, v in items) * 1.15, track=False)
     return _png(fig)
+
+
+# ---- the month, drawn in pixels on a page 1120 wide. A phone shows it about 350 wide, so text needs 28 or more.
+PAGE, CELL, PAST, CREAM, SOFT, FAINT = "#1f1a18", "#342c28", "#26201e", "#fbf1e6", "#cdbcab", "#85766b"
+KINDS = {"event": (PALETTE[1], "plans"), "bill": (PALETTE[2], "bills"), "away": (PALETTE[6], "away")}
+EDGE, COLUMN, ROW, GAP, HEAD, CHIP, NEXT_LINE, TEXT = 14, 156, 178, 8, 146, 48, 35, 29
+
+
+@cache
+def _letter(char: str) -> float:
+    return text_to_path.get_text_width_height_descent(char, FONT, ismath=False)[0] * TEXT / FONT.get_size_in_points()
+
+
+def _fit(text: str, width: float) -> str:
+    """As much of the text as fits. An ellipsis would cost two of the few letters there are."""
+    for index, char in enumerate(text):
+        width -= _letter(char)
+        if width < 0:
+            return text[:index].rstrip()
+    return text
+
+
+def _wrap(text: str, width: float) -> list[str]:
+    """One or two lines, broken between words when there is a choice."""
+    first = _fit(text, width)
+    if first == text:
+        return [text]
+    if text[len(first)] != " " and " " in first:
+        first = first[: first.rindex(" ")]
+    return [first, _fit(text[len(first):].strip(), width)]
+
+
+def month(title: str, first: date, weeks: int, today: date, items: dict[date, list[tuple[str, str]]]) -> BytesIO:
+    """`weeks` rows of days from the Sunday `first`. items: day -> [(kind, title)], what matters most first."""
+    width, height = 2 * EDGE + 7 * COLUMN, HEAD + weeks * ROW + EDGE
+    fig = Figure(figsize=(width / 72, height / 72), dpi=72, facecolor=PAGE)  # at 72 dpi a point is a pixel
+    ax = fig.add_axes((0, 0, 1, 1))
+    ax.axis("off")
+    ax.set(xlim=(0, width), ylim=(height, 0))
+
+    def write(x, y, text, size=TEXT, color=CREAM, **look):
+        ax.text(x, y + 0.36 * size, text, fontproperties=FONT, fontsize=size, color=color, va="baseline", parse_math=False, **look)
+
+    def box(x, y, wide, tall, corner, **look):
+        ax.add_patch(FancyBboxPatch((x, y), wide, tall, boxstyle=f"round,pad=0,rounding_size={corner}", **{"linewidth": 0, **look}))
+
+    accent = KINDS["event"][0]
+    write(EDGE + 6, 46, title, 48, weight="bold")
+    shown = {kind for rows in items.values() for kind, _ in rows}
+    right = width - EDGE - 6
+    for kind in [k for k in reversed(KINDS) if k in shown and shown != {"event"}]:  # with plans alone there is nothing to tell apart
+        colour, label = KINDS[kind]
+        write(right, 48, label, color=SOFT, ha="right")
+        right -= sum(map(_letter, label)) + 22
+        ax.plot(right, 48, "o", color=colour, markersize=20)
+        right -= 38
+    for column in range(7):
+        write(EDGE + (column + 0.5) * COLUMN, 114, calendar.day_abbr[(column - 1) % 7], color=SOFT, ha="center")
+
+    for number in range(weeks * 7):
+        day, rows = first + timedelta(days=number), items.get(first + timedelta(days=number), [])
+        left, top, inner = EDGE + number % 7 * COLUMN + GAP / 2, HEAD + number // 7 * ROW, COLUMN - GAP
+        past = day < today
+        ink, fade = (FAINT, 0.35) if past else (CREAM, 1)
+        box(left, top, inner, ROW - GAP, 14, facecolor=PAST if past else CELL)
+        chips = [row for row in rows if row[0] != "away"]
+        label = f"{day:%b} {day.day}" if day.day == 1 and len(chips) < 3 else str(day.day)  # "+2" needs the room
+        if day == today:
+            box(left, top, inner, ROW - GAP, 14, facecolor="none", edgecolor=accent, linewidth=5)
+            box(left + 8, top + 8, 20 + 23 * len(label), 40, 18, facecolor=accent)
+        write(left + 17, top + 29, label, 32, PAGE if day == today else ink, weight="bold")
+        if len(chips) > 2:
+            write(left + inner - 12, top + 29, f"+{len(chips) - 2}", color=FAINT if past else SOFT, ha="right")
+        y = top + 54
+        for kind, name in chips[:2]:
+            colour, room = KINDS[kind][0], inner - 21
+            text = _plain(name) or kind.capitalize()
+            lines = _wrap(text, room) if len(chips) == 1 else [_fit(text, room)]
+            tall = CHIP + NEXT_LINE * (len(lines) - 1)
+            box(left + 5, y, inner - 10, tall, 8, facecolor=colour, alpha=0.3 * fade)
+            box(left + 5, y, 6, tall, 3, facecolor=colour, alpha=fade)
+            for index, line in enumerate(lines):
+                write(left + 16, y + CHIP / 2 + index * NEXT_LINE, line, color=ink)
+            y += tall + 5
+        if len(chips) < len(rows):  # time away is one band along the bottom of its days
+            ax.add_patch(Rectangle((left - GAP / 2, top + ROW - GAP - 11), COLUMN, 7, facecolor=KINDS["away"][0], alpha=fade))
+    buffer = BytesIO()
+    fig.savefig(buffer, format="png", facecolor=PAGE)
+    buffer.seek(0)
+    return buffer

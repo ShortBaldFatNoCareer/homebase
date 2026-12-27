@@ -25,7 +25,6 @@ log = logging.getLogger("homebase")
 esc = discord.utils.escape_markdown
 
 MAX_DONE_BUTTONS = 12  # with Pick for me at the end, these still fit in three rows
-FORMAT = "v2"  # the dashboard was an embed before this; a message can't change over, so the old one is replaced
 
 
 def bar(done: int, total: int, width: int = 10) -> str:
@@ -101,6 +100,16 @@ def _chore_rows(conn, due: list[dict]) -> list[discord.ui.Item]:
     return rows
 
 
+def _calendar_room(bot, today: date, shown: bool) -> str:
+    """The way to the calendar, under the lines about today and tomorrow if any are `shown`."""
+    room = bot.where("calendar")
+    if shown:
+        return f"📅 More in {room}"
+    if events.ahead(bot.conn, today):
+        return f"📅 Nothing today or tomorrow. More in {room}"
+    return f"📅 Nothing planned. Add something in {room}"
+
+
 def _today(bot, today: date) -> list[discord.ui.Item]:
     """Dinner, one bill to pay, and short lines for the rest."""
     conn, out = bot.conn, []
@@ -119,13 +128,12 @@ def _today(bot, today: date) -> list[discord.ui.Item]:
     # each kind has its own budget, so a long one can't push the others out
     kinds = ((bills.summary(conn, today, skip=bill["id"] if bill else None), 400), (events.summary(conn, today), 500),
              (projects.summary(conn, today), 300), (fitness.summary(conn, today), 300))
-    rows = [ui.lines([esc(r) for r in found], budget) for found, budget in kinds if found]
+    owed, dates, *rest = (ui.lines([esc(r) for r in found], budget, "") for found, budget in kinds)
+    rows = [r for r in (owed, dates, _calendar_room(bot, today, bool(dates)), *rest) if r]
     count = groceries.open_count(conn)
     if count:
         rows.append(f"🛒 {count} thing{'' if count == 1 else 's'} to get in {bot.where('groceries')}")
-    if rows:
-        out.append(TextDisplay("\n".join(rows)))
-    return [Separator(), TextDisplay("**Today**"), *out] if out else []
+    return [Separator(), TextDisplay("**Today**"), *out, TextDisplay("\n".join(rows))]
 
 
 def _together(conn, today: date) -> list[discord.ui.Item]:
@@ -183,7 +191,7 @@ class Dashboard(commands.Cog):
 
     async def cog_load(self) -> None:
         bot = self.bot
-        bot.refresher = self.refresh
+        bot.refreshers.append(self.refresh)
         bot.add_job("day_rollover", time(3, 0), self.rollover, grace=timedelta(hours=23))
         bot.add_job("backup", time(3, 30), self.back_up, grace=timedelta(hours=23))
         bot.add_job("digest", time(8, 0), self.digest, grace=timedelta(hours=6))
@@ -195,50 +203,14 @@ class Dashboard(commands.Cog):
             log.exception("startup upkeep failed")
 
     async def refresh(self) -> None:
-        """Edit the one dashboard message, posting a new one if it is gone or still the old embed."""
+        """Bring the one dashboard message up to date."""
         async with self.lock:
-            bot, conn = self.bot, self.bot.conn
-            channel = bot.home_channel("dashboard")
-            if channel is None:
+            bot = self.bot
+            if bot.home_channel("dashboard") is None:
                 return
             today = bot.today()
-            _reconcile(conn, today)
-            view, current = dashboard_view(bot, today), db.get_setting(conn, "dashboard:message")
-            usable = current and db.get_setting(conn, "dashboard:format") == FORMAT
-            if usable:
-                try:
-                    await channel.get_partial_message(int(current)).edit(
-                        view=view, attachments=[wilson_file(bot, banner=True)], allowed_mentions=discord.AllowedMentions.none())
-                except discord.NotFound:
-                    usable = False
-            if not usable:
-                # the nonce makes Discord hand back the same message if we stop before its id is stored and post again
-                message = await channel.send(view=view, file=wilson_file(bot, banner=True), silent=True, nonce=f"dash{current}")
-                with db.tx(conn):
-                    db.set_setting(conn, "dashboard:message", message.id)
-                    db.set_setting(conn, "dashboard:format", FORMAT)
-                    db.set_setting(conn, "dashboard:replaced", current or "")
-            await self._tidy(channel)
-
-    async def _tidy(self, channel: discord.TextChannel) -> None:
-        """Pin a new dashboard and delete the one it replaced. Tried on every refresh until both are done."""
-        conn = self.bot.conn
-        old = db.get_setting(conn, "dashboard:replaced")
-        if old is None:
-            return
-        try:
-            await channel.get_partial_message(int(db.get_setting(conn, "dashboard:message"))).pin()
-            async for message in channel.history(limit=5):
-                if message.type is discord.MessageType.pins_add:  # Discord's own notice about the pin
-                    await message.delete()
-        except discord.HTTPException:
-            log.info("couldn't pin the dashboard; pin it by hand if you like")
-        if old:
-            try:
-                await channel.get_partial_message(int(old)).delete()
-            except discord.NotFound:
-                pass
-        conn.execute("DELETE FROM settings WHERE key='dashboard:replaced'")
+            _reconcile(bot.conn, today)
+            await ui.keep_message(bot, "dashboard", dashboard_view(bot, today), lambda: wilson_file(bot, banner=True))
 
     async def back_up(self, day: date) -> None:
         await asyncio.to_thread(backup.backup, self.bot.cfg.db_path, day)
