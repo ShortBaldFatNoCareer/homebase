@@ -1,13 +1,7 @@
-# Creates or updates Wilson's server with Terraform, then installs this version of the bot on it.
-# Started by hand from main. This repo is public, so nothing here may print a secret, an address or the bot's log.
+# Updates Railway to match .railway/railway.ts, then sends it this version of the bot. Started by hand.
+# This repo is public, and so is this log: never print a secret or the bot's own log.
 name: deploy
-on:
-  workflow_dispatch:
-    inputs:
-      availability_domain:
-        description: Data center to try. Pick another if Oracle is out of capacity.
-        type: choice
-        options: ["1", "2", "3"]
+on: workflow_dispatch
 permissions:
   contents: read
 concurrency: deploy
@@ -15,75 +9,46 @@ jobs:
   deploy:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: production
-    timeout-minutes: 45
+    timeout-minutes: 20
+    env:
+      RAILWAY_API_TOKEN: ${{ secrets.RAILWAY_API_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/setup-node@v4
         with:
-          terraform_version: "1.17.3"
-          terraform_wrapper: false
+          node-version: 24
+      - run: npm install --no-save @railway/cli@5.91.2 railway@3.26.0 && echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
 
-      - name: Sign in to Oracle
-        env:
-          OCI_CONFIG: ${{ secrets.OCI_CONFIG }}
-          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
-          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+      - name: Update the service and its disk
         run: |
-          umask 077
-          mkdir -p ~/.oci ~/.ssh
-          printf '%s\n' "$OCI_PRIVATE_KEY" | tr -d '\r' > ~/.oci/key.pem
-          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id
-          printf '%s\n' "$OCI_CONFIG" | tr -d '\r' | sed "s|^ *key_file *=.*|key_file=$HOME/.oci/key.pem|" > ~/.oci/config
-          value() { sed -n "s/^ *$1 *= *//p" ~/.oci/config; }
-          for name in user fingerprint tenancy; do echo "::add-mask::$(value $name)"; done
-          key=$(ssh-keygen -y -f ~/.ssh/id) # a bad key must stop here: the server keeps its first one for good
-          {
-            echo "TF_VAR_tenancy=$(value tenancy)"
-            echo "TF_VAR_region=$(value region)"
-            echo "TF_VAR_ssh_public_key=$(cut -d" " -f1,2 <<< "$key")" # without its name@computer comment
-          } >> "$GITHUB_ENV"
+          id=$(railway list --json | jq -r 'first(.[] | select(.name == "homebase") | .id) // empty')
+          [ -n "$id" ] || id=$(railway init --name homebase --json | jq -er .id)
+          echo "PROJECT=$id" >> "$GITHUB_ENV"
+          railway config apply --project "$id" --environment production --yes
 
-      - name: Create or update the server
-        working-directory: infra
-        env:
-          TF_VAR_availability_domain: ${{ inputs.availability_domain }}
-          TF_IN_AUTOMATION: "1"
-          TF_INPUT: "0"
-        run: |
-          pipx install oci-cli > /dev/null
-          namespace=$(oci os ns get --query data --raw-output)
-          echo "::add-mask::$namespace"
-          state=homebase-terraform
-          oci os bucket get --name $state > /dev/null 2>&1 ||
-            oci os bucket create --name $state --compartment-id "$TF_VAR_tenancy" --versioning Enabled > /dev/null
-          terraform init -backend-config="bucket=$state" -backend-config="namespace=$namespace" > /dev/null
-          # Terraform's own output names private ids, so show only what will change
-          terraform plan -out=plan > /dev/null
-          terraform show -json plan | jq -r '.resource_changes[] | "\(.change.actions | join(", ")): \(.address)"'
-          terraform apply plan > /dev/null
-          echo "::add-mask::$(terraform output -raw ip)"
-          echo "::add-mask::$(terraform output -raw backup_url)"
-          echo "IP=$(terraform output -raw ip)" >> "$GITHUB_ENV"
-          echo "BACKUP_URL=$(terraform output -raw backup_url)" >> "$GITHUB_ENV"
-
-      - name: Install and start Wilson
+      - name: Send the bot
         env:
           DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
           GUILD_ID: ${{ secrets.GUILD_ID }}
-          TIMEZONE: ${{ vars.TIMEZONE }}
         run: |
-          server() { ssh -i ~/.ssh/id -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -o LogLevel=ERROR "ubuntu@$IP" "$@"; }
-          for _ in $(seq 30); do server true 2> /dev/null && break; sleep 10; done
-          server 'cloud-init status --wait > /dev/null; docker --version && docker compose version'
-          git archive HEAD | server 'sudo rm -rf /opt/homebase && sudo mkdir /opt/homebase && sudo tar -x -C /opt/homebase'
-          printf 'DISCORD_TOKEN=%s\nGUILD_ID=%s\nTIMEZONE=%s\n' "$DISCORD_TOKEN" "$GUILD_ID" "${TIMEZONE:-America/New_York}" |
-            server 'sudo install -m 600 /dev/stdin /opt/homebase/.env'
-          printf '%s' "$BACKUP_URL" | server 'sudo install -m 600 /dev/stdin /etc/homebase-backup-url'
-          server 'cd /opt/homebase && sudo docker compose up -d --build && sudo docker image prune -f > /dev/null'
-          for _ in $(seq 18); do
-            if server 'cd /opt/homebase && sudo docker compose logs | grep -q "signed in as"'; then echo "Wilson is online."; exit 0; fi
-            sleep 5
+          target=(--project "$PROJECT" --environment production --service wilson)
+          for name in DISCORD_TOKEN GUILD_ID; do
+            [ -n "${!name}" ] || { echo "::error::The $name secret is missing in GitHub."; exit 1; }
+            printf '%s' "${!name}" | railway variable set "$name" --stdin --skip-deploys "${target[@]}" > /dev/null
           done
-          echo "::error::Wilson started but never signed in to Discord. Read his log on the server."
+          railway up --ci "${target[@]}"
+
+      - name: Wait for Wilson to sign in to Discord
+        run: |
+          target=(--project "$PROJECT" --environment production --service wilson)
+          for _ in $(seq 30); do
+            read -r id status < <(railway deployment list "${target[@]}" --limit 1 --json | jq -r '.[0] | "\(.id) \(.status)"')
+            echo "$status"
+            if railway logs "$id" --deployment --lines 200 "${target[@]}" 2> /dev/null | grep -q "signed in as"; then
+              echo "Wilson is online."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Wilson never signed in to Discord. Read his log in Railway."
           exit 1

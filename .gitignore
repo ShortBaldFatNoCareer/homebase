@@ -8,5 +8,4 @@ __pycache__/
 *.db-wal
 *.db-shm
 
-infra/.terraform/
-*.tfstate*
+node_modules/
