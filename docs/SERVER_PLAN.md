@@ -24,9 +24,9 @@ Four rooms is on purpose. Add your own (recipes, travel) whenever you miss one. 
 ## Wilson's spot, top to bottom
 
 1. Wilson's picture, the date, how he's feeling, his meals and walks, and how many chores are done.
-2. The chores as buttons, soonest first, up to twelve. The rest wait in ☰ More > All chores.
+2. The chores as buttons, soonest first, up to twelve, and *Pick for me* when you can't choose. The rest wait in ☰ More > All chores.
 3. **Today**: dinner with *Plan dinner* or *Cooked*, one bill to pay with *Paid*, then a short line each for the rest.
-4. **Together**: the week's total, the shared goal, rewards waiting to happen, then a small line for each of you.
+4. **Together**: the week's total, tonight's dream, the shared goal, rewards waiting to happen, then a small line for each of you.
 5. 🐶 Wilson, ➕ Add, 💪 Workout, 🎁 Store and ☰ More, always in the same place.
 
 ☰ More is private: a note, my points, this week, all chores, a memory, Wilson picks dinner, the shared goal, away, undo my last and help.
@@ -36,11 +36,17 @@ Looking something up is answered only to you. Anything that changes something fo
 
 | When | What happens |
 |---|---|
-| 8 AM | Wilson says good morning with a real photo of himself, today's list, and any note your partner left you |
-| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner |
+| 8 AM | Wilson says good morning with a real photo of himself, today's list, any note your partner left you, and where he went in his dream |
+| During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks when your partner did something |
 | Evening | A quiet reminder if Wilson's dinner isn't logged. Stuck on dinner? ☰ More > Wilson picks dinner |
 | 9 PM | He curls up: what you got done together, what's on tomorrow, goodnight |
 | Sunday, 7 PM | The week in graphs, and a bonus for both if the house reached 400 points |
+
+## Wilson's dreams
+
+Get 40 points done between you in a day (20 if one of you is away) and that night Wilson dreams of somewhere: the beach, the moon, a lighthouse.
+He wakes up with a small find, and the morning hello shows the postcard. Ten places with four finds each fill a scrapbook that belongs to both of you
+(🐶 Wilson > 📖 Scrapbook). A quiet day just means a quiet night. Nothing is ever lost, and there is nothing to look after.
 
 ## Through the year
 

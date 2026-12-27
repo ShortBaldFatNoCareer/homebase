@@ -768,7 +768,7 @@ def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
         bills.add(conn, "Water", 4000, "monthly:15", today)
         groceries.add(conn, "milk, eggs", ANN, bot.now())
         text = shown(board := await redraw(bot, fake))
-        assert labels(board)[:4] == ["Trash · 5 · Ben", "Dishes · 10", "Cooked", "Paid"]
+        assert labels(board)[:5] == ["Trash · 5 · Ben", "Dishes · 10", "Pick for me", "Cooked", "Paid"]
         assert "0 of 2 chores done today" in text and "waiting from before" in text
         assert "Trash" not in text and "Dishes" not in text  # the buttons already say it
         assert "Dinner: Tacos (Ben cooking)" in text and "Rent $1,200.00, still open from Jan 12" in text
@@ -787,7 +787,7 @@ def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
         for number in range(12):
             chores.add(conn, f"Chore {number}", 1, "once", today)
         board = await redraw(bot, fake)
-        assert labels(board).index("Cooked") == 12 and "and 2 more in ☰ More > All chores" in shown(board)
+        assert labels(board).index("Cooked") == 13 and "and 2 more in ☰ More > All chores" in shown(board)
 
         away.add(conn, None, today, today, today)
         board = await redraw(bot, fake)
@@ -823,11 +823,9 @@ def test_fullest_dashboard_stays_inside_discords_limits(run):
         store.contribute(conn, ANN, 1000, now)
 
         board = await redraw(bot, fake)  # the fake enforces 40 components and 4000 characters
-        assert labels(board)[12:14] == ["Cooked", "Paid"]
-        # still room for one more chore button and a line about tonight's dream
-        assert len(list(nested(board["components"]))) <= 39 and len(shown(board)) <= 3900
+        assert labels(board)[12:15] == ["Pick for me", "Cooked", "Paid"]
         for part in ("Fed", "Walked", "Dinner", "still open from", "Still open", "7:00 PM", "0/1 tasks", "workout days",
-                     "200 things", "This week", "999999", "Waiting to happen", "level", "and 18 more in"):
+                     "200 things", "This week", "999999", "Waiting to happen", "level", "dream", "and 18 more in"):
             assert part in shown(board), part
 
     run(scenario)
@@ -1302,10 +1300,6 @@ def test_surprise_dinner_keeps_tonights_cook(run):
     run(scenario)
 
 
-def labels(message):
-    return [item.get("label") for row in message["components"] for item in row["components"]]
-
-
 def survives_a_restart(bot, message):
     """Nothing in memory answers this message's buttons, only the registered templates."""
     store = bot._connection._view_store
@@ -1475,7 +1469,7 @@ def test_thanks_on_care_and_workouts_but_not_on_shared_or_solo_ones(run):
         assert labels(fake.in_channel("home")[-1]) == ["Undo"]
 
         await bot.get_cog("Dashboard").refresh()
-        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Log workout")
+        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Workout")
         await fake.submit(BEN, opened, "Gym", "45", "")
         gym = fake.in_channel("home")[-1]
         assert "Gym" in gym["content"] and labels(gym) == ["Thanks"]

@@ -24,7 +24,7 @@ from .wilson import WilsonButton, dream_page, wilson_file
 log = logging.getLogger("homebase")
 esc = discord.utils.escape_markdown
 
-MAX_DONE_BUTTONS = 12  # with one more button at the end, these still fit in three rows
+MAX_DONE_BUTTONS = 12  # with Pick for me at the end, these still fit in three rows
 FORMAT = "v2"  # the dashboard was an embed before this; a message can't change over, so the old one is replaced
 
 
@@ -93,7 +93,7 @@ def _chore_rows(conn, due: list[dict]) -> list[discord.ui.Item]:
     for chore in due[:MAX_DONE_BUTTONS]:
         who = f" · {db.member_name(conn, chore['assignee'])}" if chore["assignee"] else ""
         buttons.append(DoneButton(chore["id"], chore["rev"], f"{chore['name']} · {chore['points']}{who}"))
-    if buttons:
+    if len(due) > 1:  # with one, there is nothing to decide
         buttons.append(PickButton())
     rows = [ActionRow(*buttons[i:i + 5]) for i in range(0, len(buttons), 5)]
     if len(due) > MAX_DONE_BUTTONS:
@@ -145,7 +145,7 @@ def _together(conn, today: date) -> list[discord.ui.Item]:
 
 
 def dashboard_view(bot, today: date) -> discord.ui.LayoutView:
-    """The whole dashboard as one message. At its fullest it is 37 of the 40 components Discord allows."""
+    """The whole dashboard as one message. At its fullest it is 38 of the 40 components Discord allows."""
     conn = bot.conn
     due = chores.due(conn, today)
     rows = _chore_rows(conn, due)

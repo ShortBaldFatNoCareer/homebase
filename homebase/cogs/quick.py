@@ -263,8 +263,10 @@ TOPICS = {
               "• **☰ More** has your points, the week so far and the rest. **↩️ Undo my last** in there takes back a slip."),
     "chores": ("🧹", "Chores & points",
                "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
+               "• Can't choose? **🎲 Pick for me** does it for you.\n"
                "• Did it together? Tap **🤝 We did it together** on the post in {home}.\n"
                "• Add one with **➕ Add** > Chore. See them all with **☰ More** > All chores.\n"
+               "• Tap **💛 Thanks** under something your partner did.\n"
                "• Going away? **☰ More** > Away pauses streaks.\n"
                "• Change or remove one with `/chore edit` or `/chore remove`."),
     "meals": ("🍽️", "Meals & groceries",
@@ -288,6 +290,7 @@ TOPICS = {
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
                "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
                "• Dress him up with **🛍️ Outfits**, on the same panel.\n"
+               "• Get enough done together in a day and he dreams of somewhere that night. See his **📖 Scrapbook**, on the same panel.\n"
                "• **☰ More** > Note has him carry a few words to your partner."),
     "store": ("🎁", "Store",
               "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"

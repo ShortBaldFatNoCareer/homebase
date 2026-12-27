@@ -60,3 +60,8 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 10. Transactions only through `db.tx`. Instances carry `rev`, included in ledger refs and button ids.
 11. Native Discord events mirror only the next occurrence; failure there never affects our own event.
 12. **Nothing else stays in the dashboard room.** A reply there is private, and what both should see goes to #home (`ui.tell_both`).
+13. **Dreams** are the household's: 20 activity points per person at home earns that night's dream, settled once after the 03:00 rollover, and an undo
+    never takes one back. No points come from them. Places with the fewest finds come first, so the first ten are ten new postcards.
+14. **Thanks** carry no points and no ping. One per post, from the other person, never counted per person in public.
+15. **Left out on purpose**, after looking at similar apps: rooms with dirt meters (long setup, and a red bar is guilt), weekly winners, and anything
+    that needs upkeep of its own.

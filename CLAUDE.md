@@ -16,6 +16,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - Database changes: append a script to `MIGRATIONS` in `core/db.py`. Never edit an existing one.
 - Buttons on lasting messages are `GatedButton`s registered with `bot.add_dynamic_items`, so they survive a restart.
 - `defer()` before charts, uploads or fetches. Discord allows 3 seconds.
+- The dashboard is one Components V2 message: at most 40 components and 4000 characters, no embeds. Nothing else stays in its room: use `ui.tell_both`.
 - Raise `UserError` with a friendly sentence for anything a person can cause.
 - Weight is private: self-only replies, never in a post, the dashboard or a recap.
 
