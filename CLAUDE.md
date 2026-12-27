@@ -7,7 +7,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - `homebase/core/`: all the rules. Pure Python, no discord import. Functions take `conn` first, and `now` or `today` when time matters.
 - `homebase/cogs/`: the thin Discord layer. A new cog must be added to `COGS` in `homebase/bot.py`.
 - `homebase/ui.py`: shared buttons, views and modals. Always use these, so the members-only check applies.
-- `homebase/charts.py`: graphs. `homebase/assets/wilson/`: his pictures, all drawn by `tools/draw_wilson.mjs` from the parts in `tools/wilson.mjs` (him) and `tools/props.mjs` (things). Edit the scripts, never the PNGs.
+- `homebase/charts.py`: graphs. `homebase/assets/`: his pictures. `tools/draw_<folder>.mjs` draws each folder from the parts in `tools/wilson.mjs` (him) and `tools/props.mjs` (things). Edit the scripts, never the PNGs.
 - `.railway/railway.ts`: the hosting, as code. `.github/workflows/deploy.yml` applies it and sends the bot. The workflow's log is public, so never print a secret or the bot's log.
 
 ## Rules that prevent real bugs
@@ -38,8 +38,8 @@ The person's instructions and this file win over pstack, including on when to as
 
 ## Working here
 - `pip install -r requirements-dev.txt`, then `python -m pytest -q`. `tests/test_flows.py` drives real discord.py against a fake Discord: add each new flow there.
+- `tests/live.py` runs every command and most buttons against the real server, in temporary rooms it deletes. Start the `live test` workflow on your branch, and add new features there too. Its log is public.
 - Branch, open a PR, wait for checks (tests on Python 3.11 and 3.13, plus the Docker build), then squash-merge. Never push straight to `main`.
 - Write the least code that fully solves the problem. Reuse helpers, and add no options nobody asked for.
 - Have a separate reviewer try to break anything that touches points, money, dates or what people see.
 - The repo may be public: never commit tokens, `.env`, the database, personal photos or details about the household.
-- As of the first release, nothing had run on a live Discord server. Treat first-run problems as likely and check the bot's log.

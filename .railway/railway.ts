@@ -8,7 +8,7 @@ export default defineRailway(() => {
       TIMEZONE: "America/New_York",
       RAILWAY_RUN_UID: "0", // Railway's disks belong to root, so the image's own user can't write to them
     },
-    volumeMounts: { "/app/data": volume("wilson-data") },
+    volumeMounts: { "/app/data": volume("wilson-data", { region: "ams", sizeMB: 500 }) }, // as Railway made it; leaving these out would reset the disk
   });
   return project("homebase", {
     resources: [wilson],

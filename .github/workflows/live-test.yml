@@ -1,0 +1,21 @@
+# Tries every feature in temporary rooms on the real Discord server, then deletes them. Started by hand.
+name: live test
+on: workflow_dispatch
+permissions:
+  contents: read
+concurrency: live-test
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements-dev.txt
+      - run: python -m tests.live
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          GUILD_ID: ${{ secrets.GUILD_ID }}
