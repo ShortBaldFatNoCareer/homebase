@@ -21,28 +21,29 @@ def check_project(conn, project_id: int) -> None:
         raise UserError("I can't find that project.")
 
 
-def add(conn, channel_id: int, message_id: int, caption: str, project_id: int | None, user_id: int, now: datetime) -> int:
+def add(conn, channel_id: int, message_id: int, caption: str, project_id: int | None, user_id: int, now: datetime,
+        wilson: bool = False) -> int:
     with db.tx(conn):
         if project_id is not None:
             check_project(conn, project_id)
         return conn.execute(
-            "INSERT INTO photos(channel_id,message_id,caption,project_id,added_by,local_date) VALUES(?,?,?,?,?,?)",
-            (channel_id, message_id, caption.strip(), project_id, user_id, clock.household_day(now).isoformat())).lastrowid
+            "INSERT INTO photos(channel_id,message_id,caption,project_id,added_by,local_date,wilson) VALUES(?,?,?,?,?,?,?)",
+            (channel_id, message_id, caption.strip(), project_id, user_id, clock.household_day(now).isoformat(), wilson)).lastrowid
 
 
 def get(conn, photo_id: int):
     return conn.execute("SELECT * FROM photos WHERE id=?", (photo_id,)).fetchone()
 
 
-def ids(conn, project_id: int | None = None) -> list[int]:
+def ids(conn, project_id: int | None = None, wilson: bool = False) -> list[int]:
     """Photos we can still show, newest first."""
-    rows = conn.execute("SELECT id FROM photos WHERE missing=0 AND (? IS NULL OR project_id=?) ORDER BY id DESC",
-                        (project_id, project_id))
+    rows = conn.execute("SELECT id FROM photos WHERE missing=0 AND (? IS NULL OR project_id=?) AND wilson>=? ORDER BY id DESC",
+                        (project_id, project_id, wilson))
     return [row[0] for row in rows]
 
 
-def pick_random(conn):
-    found = ids(conn)
+def pick_random(conn, wilson: bool = False):
+    found = ids(conn, wilson=wilson)
     return get(conn, random.choice(found)) if found else None
 
 

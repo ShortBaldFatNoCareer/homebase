@@ -1,4 +1,6 @@
 """/photo: keep pictures in #photos and flip back through them."""
+import asyncio
+import logging
 from datetime import date
 
 import discord
@@ -11,6 +13,7 @@ from ..core import db, photos, projects
 from ..core.errors import UserError
 
 esc = discord.utils.escape_markdown
+log = logging.getLogger("homebase")
 
 
 async def fresh_url(bot, row) -> str | None:
@@ -23,6 +26,21 @@ async def fresh_url(bot, row) -> str | None:
     except discord.HTTPException:
         raise UserError("I can't reach that photo right now. Try again in a bit.") from None
     return message.attachments[0].url if message.attachments else None
+
+
+async def wilson_url(bot) -> str | None:
+    """A random real photo of Wilson for the digest, or None. Never raises or hangs."""
+    try:
+        row = photos.pick_random(bot.conn, wilson=True)
+        if row is None:
+            return None
+        url = await asyncio.wait_for(fresh_url(bot, row), 10)
+        if url is None:
+            photos.mark_missing(bot.conn, row["id"])
+        return url
+    except Exception:
+        log.warning("could not fetch a Wilson photo", exc_info=True)
+        return None
 
 
 def photo_embed(conn, row, url: str, footer: str = "") -> discord.Embed:
@@ -79,9 +97,10 @@ class Photos(commands.Cog):
         return ui.choices([(p["name"], str(p["id"])) for p in projects.listing(self.bot.conn, "active", "done")], current)
 
     @photo.command(name="add", description="Save a picture")
+    @app_commands.describe(wilson="Is Wilson in it?")
     @app_commands.autocomplete(project=project_choices)
     async def add(self, interaction: discord.Interaction, picture: discord.Attachment,
-                  caption: app_commands.Range[str, 1, 300] | None = None, project: str | None = None):
+                  caption: app_commands.Range[str, 1, 300] | None = None, project: str | None = None, wilson: bool = False):
         photos.check(picture.content_type, picture.size)
         project_id = ui.picked_id(project) if project else None
         if project_id is not None:
@@ -97,7 +116,7 @@ class Photos(commands.Cog):
             raise UserError(f"I couldn't post to {self.bot.where('photos')}. Check that /setup has run and I can send files there.")
         try:
             photos.add(self.bot.conn, message.channel.id, message.id, caption or "", project_id,
-                       interaction.user.id, self.bot.now())
+                       interaction.user.id, self.bot.now(), wilson)
         except Exception:
             await message.delete()
             raise
@@ -106,13 +125,21 @@ class Photos(commands.Cog):
 
     @photo.command(name="random", description="Show a random memory")
     async def random_(self, interaction: discord.Interaction):
+        await self.show_random(interaction, "No photos yet. Add one with /photo add.")
+
+    @photo.command(name="wilson", description="Show a random photo of Wilson")
+    async def wilson_(self, interaction: discord.Interaction):
+        await self.show_random(interaction, "No photos of Wilson yet. Add one with /photo add and set wilson to True.",
+                               wilson=True)
+
+    async def show_random(self, interaction: discord.Interaction, empty: str, wilson: bool = False) -> None:
         await interaction.response.defer()
-        while row := photos.pick_random(self.bot.conn):
+        while row := photos.pick_random(self.bot.conn, wilson):
             if url := await fresh_url(self.bot, row):
                 await say(interaction, ephemeral=False, embed=photo_embed(self.bot.conn, row, url))
                 return
             photos.mark_missing(self.bot.conn, row["id"])
-        await say(interaction, "No photos yet. Add one with /photo add.", ephemeral=False)
+        await say(interaction, empty, ephemeral=False)
 
     @photo.command(name="browse", description="Flip through photos")
     @app_commands.autocomplete(project=project_choices)

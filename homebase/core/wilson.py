@@ -153,6 +153,16 @@ LINES = {
         "Wilson pounces on a toy, flings it and chases it down.",
         "Wilson play-bows, then takes off before anyone can answer.",
     ),
+    "night": (
+        "Wilson turns three circles and settles in. Goodnight, you two.",
+        "Wilson tucks his nose under his tail. Sleep well.",
+        "Wilson has claimed the softest spot. Time to get cosy.",
+        "Wilson gives one last slow tail wag. Goodnight.",
+        "Wilson rests his chin on his tennis ball. Sweet dreams.",
+        "Wilson yawns a very big yawn for a small dog. Night night.",
+        "Wilson is keeping the blankets warm. Goodnight.",
+        "Wilson closes one eye, then the other. See you in the morning.",
+    ),
 }
 
 

@@ -8,11 +8,12 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import charts, ui
-from ..core import away, backup, bills, chores, db, events, fitness, groceries, meals, points, projects, recap, store, wilson
+from ..core import away, backup, bills, chores, db, events, fitness, groceries, meals, notes, points, projects, recap, store, wilson
 from . import household
 from .chores import DoneButton
 from .fitness import LogWorkoutButton
 from .groceries import OpenListButton
+from .photos import wilson_url
 from .store import OpenStoreButton
 from .wilson import PetButton, TreatButton, wilson_file
 
@@ -175,9 +176,25 @@ class Dashboard(commands.Cog):
             return
         _reconcile(bot.conn, today)
         ping = [m["user_id"] for m in members if not away.is_away(bot.conn, m["user_id"], today)]
-        sent = await bot.post("home", ping=ping, embed=digest_embed(bot.conn, today), file=wilson_file(bot))
+        embed, held = digest_embed(bot.conn, today), []
+        for note in notes.due(bot.conn, today):
+            name = ui.clip(f"💌 Wilson carried a note from {db.member_name(bot.conn, note['sender'])}", 256)
+            value = ui.clip(discord.utils.escape_markdown(note["text"]), 1024)
+            if len(embed) + len(name) + len(value) > 6000 or len(embed.fields) >= 25:
+                break  # the rest go out tomorrow
+            embed.insert_field_at(len(held), name=name, value=value, inline=False)
+            held.append(note["id"])
+        if url := await wilson_url(bot):
+            embed.set_thumbnail(url=None)
+            embed.set_image(url=url)
+            picture = {}
+        else:
+            picture = {"file": wilson_file(bot)}
+        sent = await bot.post("home", ping=ping, embed=embed, **picture)
         if sent is None and bot.home_channel("home"):
             raise RuntimeError("the digest was not posted")  # the job runner retries
+        if sent is not None:
+            notes.mark_delivered(bot.conn, held)
         bot.refresh_dashboard()
 
     async def recap_message(self, day: date, final: bool) -> tuple[discord.Embed, list[discord.File]]:

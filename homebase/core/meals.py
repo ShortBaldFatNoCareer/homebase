@@ -1,5 +1,6 @@
 """The meal plan and recipes. Only a dinner dated today or yesterday pays, once."""
 import json
+import random
 from datetime import date, datetime, timedelta
 
 from . import clock, db, groceries, points
@@ -109,6 +110,14 @@ def get_recipe(conn, recipe_id: int):
 
 def recipes(conn) -> list:
     return conn.execute("SELECT * FROM recipes ORDER BY name").fetchall()
+
+
+def suggestions(conn) -> list:
+    """Every recipe, cooked longest ago first (never cooked before all), ties in random order."""
+    rows = conn.execute("""SELECT r.*, COALESCE((SELECT MAX(date) FROM meals WHERE recipe_id=r.id AND cooked_by IS NOT NULL), '') AS last
+                           FROM recipes r""").fetchall()
+    random.shuffle(rows)
+    return sorted(rows, key=lambda r: r["last"])
 
 
 def remove_recipe(conn, recipe_id: int) -> str:
