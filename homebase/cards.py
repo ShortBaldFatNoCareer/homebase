@@ -9,7 +9,8 @@ from pathlib import Path
 from matplotlib.font_manager import findfont, get_font
 from PIL import Image, ImageDraw, ImageFont
 
-from .charts import CELL, CREAM, FONT, PAGE, SOFT, _plain
+from .charts import CELL, CREAM, FONT, PAGE, SOFT, drawable
+from .core.achievements import ACHIEVEMENTS
 
 ASSETS = Path(__file__).parent / "assets"
 WIDTH, EDGE = 1120, 48
@@ -32,9 +33,9 @@ def _pick(text: str, size: int) -> ImageFont.FreeTypeFont:
     return _font(size, FREDOKA if all(ord(c) in LETTERS for c in text) else FALLBACK)
 
 
-def _fit(text: str, size: int, width: float) -> str:
-    """What people typed, on one line and no wider than `width`."""
-    text = _plain(text)
+def _fit(text: str, size: int, width: float, instead: str = "?") -> str:
+    """What people typed, on one line and no wider than `width`, or `instead` when no font here can draw any of it."""
+    text = drawable(text) or instead
     font = _pick(text, size)
     if font.getlength(text) <= width:
         return text
@@ -107,8 +108,7 @@ def _days_alt(days: list[str]) -> str:
 def week(title: str, toward: int, target: int | None, days: list[str], counts: list[tuple[str, str, int]], usual: int | None = None) -> BytesIO:
     """`days` holds seven STATES from Monday. `counts` is (emoji picture, word for one, number)."""
     counts = [c for c in counts if c[2]][:4]
-    columns = 2 if len(counts) in (2, 4) else 3
-    card = _Card(596 + 106 * -(-len(counts) // columns) + (24 if counts else 0))
+    card = _Card(596 + 106 * ((len(counts) + 1) // 2) + (24 if counts else 0))
     card.text(EDGE, 84, _fit(title, 44, 640), 44, SOFT)
     met = target is not None and toward >= target > 0
     wide = card.text(EDGE, 212, f"{toward:,}", 136)
@@ -122,8 +122,8 @@ def week(title: str, toward: int, target: int | None, days: list[str], counts: l
         card.text(EDGE, 300, "Time away, so no goal this week.", 36, SOFT)
     _week_dots(card, 460, days)
     for index, (icon, word, number) in enumerate(counts):
-        step = (WIDTH - 2 * EDGE + 16) / columns
-        x, y = EDGE + step * (index % columns), 598 + 106 * (index // columns)
+        step = (WIDTH - 2 * EDGE + 16) / 2
+        x, y = EDGE + step * (index % 2), 598 + 106 * (index // 2)
         card.box(x, y, step - 16, 90, 28, CELL)
         card.art(f"emoji/{icon}", x + 56, y + 45, 62)
         card.text(x + 104, y + 58, _fit(_plural(number, word), 38, step - 136), 38)
@@ -131,8 +131,8 @@ def week(title: str, toward: int, target: int | None, days: list[str], counts: l
 
 
 def week_alt(title: str, toward: int, target: int | None, days: list[str], counts: list[tuple[str, str, int]], usual: int | None = None) -> str:
-    goal = "no goal this week" if not target else f"goal {target:,}" + (", reached" if toward >= target else "")
-    did = ", ".join(_plural(number, word) for _, word, number in counts if number)
+    goal = "no goal this week" if not target else f"goal {target:,}" + (", reached" if toward >= target else f", your usual week is {usual:,}" if usual else "")
+    did = ", ".join(_plural(number, word) for _, word, number in [c for c in counts if c[2]][:4])
     return f"{title}: {toward:,} points together, {goal}. {_days_alt(days)}" + (f" {did}." if did else "")
 
 
@@ -150,7 +150,7 @@ def me(name: str, level: int, into: int, size: int, balance: int, days: list[str
     card.text(300, 312, f"{into:,} of {size:,} points to level {level + 1}", 36, SOFT)
     card.art("emoji/treat_coin", 1040, 74, 64)
     wide = card.text(996, 88, f"{balance:,}", 44, anchor="rs")
-    card.text(300, 88, _fit(name, 44, 660 - wide), 44, SOFT)
+    card.text(300, 88, _fit(name, 44, 660 - wide, "You"), 44, SOFT)
     _week_dots(card, 410, days)
     if streak > 2:
         card.art("emoji/flame", 76, 554, 52)
@@ -170,7 +170,11 @@ def me(name: str, level: int, into: int, size: int, balance: int, days: list[str
 
 def me_alt(name: str, level: int, into: int, size: int, balance: int, days: list[str], streak: int, badges: list[str],
            upcoming: tuple[str, str, int, int] | None = None) -> str:
-    out = f"{name}: level {level}, {into:,} of {size:,} points to level {level + 1}, {balance:,} to spend. {_days_alt(days)} {_plural(len(badges), 'badge')}."
+    out = f"{name}: level {level}, {into:,} of {size:,} points to level {level + 1}, {balance:,} to spend. {_days_alt(days)}"
+    if streak > 2:
+        out += f" Best streak: {streak} days."
+    if badges:
+        out += f" Badges: {', '.join(drawable(ACHIEVEMENTS[code][0]) for code in badges)}."
     return out + (f" Next badge: {upcoming[1]}, {upcoming[2]:,} of {upcoming[3]:,}." if upcoming else "")
 
 
@@ -186,7 +190,7 @@ def goal(name: str, total: int, target: int, reward: str | None = None) -> Bytes
     card = _Card(600)
     share = min(max(total / target, 0), 1)
     card.art("cards/trail", WIDTH / 2, 300, WIDTH)
-    card.text(EDGE, 86, _fit(name, 52, WIDTH - 2 * EDGE), 52)
+    card.text(EDGE, 86, _fit(name, 52, WIDTH - 2 * EDGE, "Our goal"), 52)
     card.text(EDGE, 140, "We made it!" if share == 1 else f"{total:,} of {target:,} points", 40, "#f3dfd2")
     steps = 14
     for step in range(steps + 1):
@@ -199,7 +203,7 @@ def goal(name: str, total: int, target: int, reward: str | None = None) -> Bytes
 
 
 def goal_alt(name: str, total: int, target: int, reward: str | None = None) -> str:
-    return f"Wilson walking to our goal, {name}: {total:,} of {target:,} points" + (", reached." if total >= target else ".")
+    return f"Wilson walking to our goal, {name[:200]}: {total:,} of {target:,} points" + (", reached." if total >= target else ".")
 
 
 # ---- a week of training, each person only against their own plan
@@ -211,20 +215,17 @@ def workouts(title: str, today: int, rows: list[dict]) -> BytesIO:
     for index, row in enumerate(rows):
         top = 128 + 350 * index
         card.box(EDGE - 20, top, WIDTH - 2 * EDGE + 40, 330, 36, CELL)
-        reached = row["done"] >= row["target"]
-        wide = card.text(WIDTH - EDGE - 16, top + 60, f"{row['done']} of {row['target']} days", 38, CREAM if reached else SOFT, "rs")
-        if reached:
-            card.art("emoji/star", WIDTH - EDGE - 48 - wide, top + 46, 46)
-        card.text(EDGE + 16, top + 60, _fit(row["name"], 44, 860 - wide), 44)
+        wide = card.text(WIDTH - EDGE - 16, top + 60, f"{row['done']} of {_plural(row['target'], 'day')}", 38, SOFT, "rs")
+        card.text(EDGE + 16, top + 60, _fit(row["name"], 44, 920 - wide), 44)
         _week_dots(card, top + 142, row["days"], today)
-        if row.get("next"):
+        if drawable(row.get("next") or ""):
             card.text(EDGE + 16, top + 300, _fit(f"Next: {row['next']}", 36, 980), 36, SOFT)
     return card.png()
 
 
 def workouts_alt(title: str, today: int, rows: list[dict]) -> str:
     return f"{title}. " + " ".join(
-        f"{row['name']}: {row['done']} of {row['target']} days. {_days_alt(row['days'])}" + (f" Next: {row['next']}." if row.get("next") else "") for row in rows)
+        f"{row['name']}: {row['done']} of {_plural(row['target'], 'day')}. {_days_alt(row['days'])}" + (f" Next: {row['next']}." if row.get("next") else "") for row in rows)[:900]
 
 
 # ---- what one person ate in a week, for their eyes. It shows variety and never a score.
@@ -253,8 +254,9 @@ def food(title: str, days: list[dict]) -> BytesIO:
 
 
 def food_alt(title: str, days: list[dict]) -> str:
-    found = [f"{label} on {', '.join(names)}" for code, label in FOODS.items() if (names := [n for n, day in zip(DAYS, days) if code in day["groups"]])]
-    return f"{title}: {_plural(sum(d['meals'] for d in days), 'meal')}, glasses of water: {sum(d['water'] for d in days)}. {'. '.join(found)}".rstrip()
+    said = [f"{label} on {', '.join(names)}" for code, label in FOODS.items() if (names := [n for n, day in zip(DAYS, days) if code in day["groups"]])]
+    said += [f"{key.capitalize()}: {', '.join(counts)}" for key in ("meals", "water") if (counts := [f"{n} {day[key]}" for n, day in zip(DAYS, days) if day[key]])]
+    return f"{title}. {'. '.join(said) or 'Nothing yet'}."
 
 
 # ---- a month of bills
@@ -275,9 +277,9 @@ def bills(title: str, rows: list[tuple[str, int]]) -> BytesIO:
         card.text(EDGE, 300, "Nothing paid yet this month.", 40, SOFT)
     for index, (category, cents) in enumerate(rows):
         y = 262 + 104 * index
-        card.text(EDGE, y + 32, _fit(category, 38, 700), 38)
+        card.text(EDGE, y + 32, _fit(category, 38, 700, "Other"), 38)
         card.text(WIDTH - EDGE, y + 32, _money(cents), 38, anchor="rs")
-        card.bar(EDGE, y + 50, WIDTH - 2 * EDGE, 26, cents / rows[0][1])
+        card.bar(EDGE, y + 50, WIDTH - 2 * EDGE, 26, cents / max(cents for _, cents in rows))
     return card.png()
 
 

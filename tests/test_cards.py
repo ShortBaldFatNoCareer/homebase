@@ -45,6 +45,36 @@ def test_words_stay_inside_their_space(text):
     assert cards._pick(fitted, 44).getlength(fitted) <= 300 and "\n" not in fitted
 
 
+@pytest.fixture
+def written(monkeypatch):
+    """Every word that went on the cards."""
+    words = []
+    real = cards._Card.text
+    monkeypatch.setattr(cards._Card, "text", lambda self, x, y, text, *rest, **look: words.append(text) or real(self, x, y, text, *rest, **look))
+    return words
+
+
+@pytest.mark.parametrize("many", [1, 2, 3, 4])
+def test_counts_are_never_cut_short(written, many):
+    counts = [("broom", "chore", 123), ("workout", "workout", 100), ("heart", "thank-you", 120), ("dinner", "dinner", 14)][:many]
+    cards.week("Dec 21 to 27", 312, 400, MIXED, counts)
+    assert {f"{n} {word}s" for _, word, n in counts} <= set(written)
+
+
+def test_names_no_font_can_draw_get_a_stand_in(written):
+    cards.me("ゆき", 1, 0, 100, 0, NEXT, 0, [])
+    cards.goal("🏖️", 5, 10)
+    cards.bills("December", [("電気", 100)])
+    assert {"You", "Our goal", "Other"} <= set(written)
+
+
+def test_the_longest_bill_bar_is_the_largest_amount(monkeypatch):
+    shares = []
+    monkeypatch.setattr(cards._Card, "bar", lambda self, x, y, wide, tall, share: shares.append(share))
+    cards.bills("December", [(f"kind {i}", 10_000) for i in range(14)])
+    assert shares == [1 / 8] * 6 + [1]
+
+
 def test_every_picture_a_card_names_is_there():
     source = Path(cards.__file__).read_text()
     names = {f"cards/day_{state}" for state in [*cards.STATES, "none"]} | {f"emoji/{food}" for food in cards.FOODS}
@@ -55,11 +85,15 @@ def test_every_picture_a_card_names_is_there():
 
 def test_alt_text_says_the_same_facts():
     said = cards.week_alt("Dec 21 to 27", 312, 400, MIXED, [("broom", "chore", 1), ("workout", "workout", 0)], 280)
-    assert said == ("Dec 21 to 27: 312 points together, goal 400. "
+    assert said == ("Dec 21 to 27: 312 points together, goal 400, your usual week is 280. "
                     "Days: active Mon, Tue, Thu, Sat; away Fri; still to come Sun; quiet Wed. 1 chore.")
     assert "no goal this week" in cards.week_alt("x", 0, None, ["away"] * 7, [])
     said = cards.workouts_alt("This week", 0, [{"name": "Ann", "days": ["none"] * 7, "done": 0, "target": 3}])
     assert said == "This week. Ann: 0 of 3 days. Days: nothing yet."
+    said = cards.me_alt("Ann", 7, 35, 100, 240, MIXED, 12, ["goal"], ("workouts50", "50 workouts", 22, 50))
+    assert said.endswith("Best streak: 12 days. Badges: Goal reached. Next badge: 50 workouts, 22 of 50.")
+    said = cards.food_alt("My food", [{"groups": {"fruit"}, "water": 6, "meals": 2}, *[EMPTY_DAY] * 6])
+    assert said == "My food. Fruit on Mon. Meals: Mon 2. Water: Mon 6."
     assert "$12.50" in cards.bills_alt("December", [("Power", 1250)])
 
 
