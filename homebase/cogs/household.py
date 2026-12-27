@@ -233,9 +233,12 @@ async def show_me(interaction: discord.Interaction, chart: bool = False) -> None
     if chart:
         series = {info["name"]: points.daily_earned(bot.conn, user_id, today - timedelta(days=13), today)}
         files.append(await bot.render(charts.points_by_day, series))
+    words = [f"🔥 {info['run']} days in a row" if info["run"] > 1 else "",
+             " · ".join(achievements.ACHIEVEMENTS[code][0] for code in info["badges"])]
     history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]
     await interaction.followup.send(ephemeral=True, files=files, view=ui.persistent_layout(Container(
         *(MediaGallery(discord.MediaGalleryItem(f"attachment://{file.filename}", description=file.description)) for file in files),
+        *(TextDisplay(line) for line in words if line),
         TextDisplay(ui.lines(["**Lately**", *history], 1500) if history else "Tap something you did and your points start here."),
         TextDisplay(f"-# Spend points in {bot.where('rewards')}. Levels count all you ever earned, so spending never lowers yours."),
         accent_color=ui.COLOR)))

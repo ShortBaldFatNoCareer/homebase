@@ -22,7 +22,7 @@ STANDS_FOR = {
 }
 BARS = {f"bar_{place}_{state}" for place in ("start", "mid", "end") for state in ("on", "off")}
 _known: dict[str, discord.PartialEmoji] = {}
-_FIND = re.compile(f"[▰▱]{{2,}}|(?:{'|'.join(STANDS_FOR)})\ufe0f?")
+_FIND = re.compile(f"`[^`]*`|[▰▱]{{2,}}|(?:{'|'.join(STANDS_FOR)})\ufe0f?")
 
 
 def _name(path: Path) -> str:
@@ -47,6 +47,8 @@ async def load(bot) -> None:
 
 def _swap(match: re.Match) -> str:
     found = match[0]
+    if found[0] == "`":  # code shows as typed
+        return found
     if found[0] in "▰▱":
         places = ["start", *["mid"] * (len(found) - 2), "end"]
         return "".join(str(_known[f"bar_{place}_{'on' if piece == '▰' else 'off'}"]) for place, piece in zip(places, found))

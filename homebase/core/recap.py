@@ -128,8 +128,9 @@ def lines(data: dict, final: bool) -> list[str]:
     out = []
     for p in data["people"]:
         did = [_plural(p[key], word) for key, word in (("chores", "chore"), ("workouts", "workout"), ("meals", "meal")) if p[key]]
-        if did:
-            out.append(f"**{p['name']}**: {' · '.join(did)}")
+        usual = "" if p["usual"] is None else f" (your usual week: {p['usual']})"
+        if p["points"] or usual:
+            out.append(f"**{p['name']}**: " + " · ".join([_plural(p["points"], "point") + usual, *did]))
     target = data["target"]
     if target is not None:
         if data["met"]:

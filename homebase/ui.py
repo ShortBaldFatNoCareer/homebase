@@ -156,7 +156,7 @@ class Board(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.lock = asyncio.Lock()
-        self.shown = None
+        self.shown, self.drawn = None, {}
 
     def draw(self) -> discord.ui.LayoutView:
         raise NotImplementedError
@@ -175,10 +175,10 @@ class Board(commands.Cog):
             view = self.draw()
             shows = view.to_components()
             same = shows == self.shown
-            drawn = {} if same else await self.drawings()
+            drawn = self.drawn if same else await self.drawings()  # also when nothing changed: a deleted message is posted anew
             await keep_message(self.bot, self.room, view, unchanged=same, pictures=lambda: [
                 art(self.room), *(discord.File(BytesIO(png), name) for name, png in drawn.items())])
-            self.shown = shows  # only now, so that what Discord refused is tried again
+            self.shown, self.drawn = shows, drawn  # only now, so that what Discord refused is tried again
 
 
 def bar(done: int, total: int) -> str:

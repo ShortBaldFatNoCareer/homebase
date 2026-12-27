@@ -34,6 +34,7 @@ def profile(conn, user_id: int, today: date) -> dict:
         "balance": points.balance(conn, user_id),
         "days": points.week_days(conn, [user_id], today),
         "streak": points.best_streak(conn, user_id),
+        "run": points.streak(conn, user_id, today),
         "badges": achievements.earned(conn, user_id),
         "upcoming": achievements.upcoming(conn, user_id, today),
         "history": points.history(conn, user_id, 8),

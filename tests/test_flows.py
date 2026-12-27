@@ -1965,6 +1965,7 @@ def test_his_own_emoji_replace_the_ordinary_ones(run, monkeypatch):
         assert len(fake.emojis) == count == len(icons.BARS | set(icons.STANDS_FOR.values()))
         assert re.fullmatch(r"<:check_\w+:\d+> <:bar_start_on_\w+:\d+><:bar_mid_off_\w+:\d+><:bar_end_off_\w+:\d+>", icons.dress("✅ ▰▱▱"))
         assert icons.dress("✅" * 100) == "✅" * 100  # too long with his
+        assert icons.dress("`🎁` 🎁").startswith("`🎁` <:gift_")
 
         store.create_goal(bot.conn, "Trip", 100, bot.now())
         board = await redraw(bot, fake)
@@ -2008,6 +2009,9 @@ def test_the_rewards_room_at_its_fullest(run):
         store.create_goal(bot.conn, "_" * 80, 1000, bot.now())
         board = await rewards(bot, fake)  # the fake enforces 40 components and 4000 characters
         assert labels(board) == ["Get for 10"] * 8 + ["Waiting", "Add a reward", "Change or remove", "All rewards", "Shared goal"]
+        assert [a["filename"] for a in board["attachments"]] == ["rewards.png", "goal.png"]
+        await fake.bot.get_channel(int(board["channel_id"])).get_partial_message(int(board["id"])).delete()
+        board = await rewards(bot, fake)
         assert [a["filename"] for a in board["attachments"]] == ["rewards.png", "goal.png"]
         assert (await fake.click(BEN, board, "All rewards")).ephemeral
 
