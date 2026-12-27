@@ -1,7 +1,7 @@
 // Redraws the server's emoji and stickers. Run: npm i sharp opentype.js wawoff2 @fontsource/fredoka && node tools/draw_emoji.mjs
 // Discord's limits: emoji 128x128 and 256 KB, stickers exactly 320x320 and 512 KB.
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
-import {bone,cheer,cheerPaws,head,heart,hug,nap,neck,path,print,run,sit,sitting,tail,wearHat} from './wilson.mjs';
+import {bone,cheer,cheerPaws,head,heart,hug,nap,neck,print,run,sit,sitting,tail,wearHat} from './wilson.mjs';
 import {at,cut,thing,zs} from './props.mjs';
 import {label} from './lettering.mjs';
 const folder=name=>{const out=new URL(`../homebase/assets/${name}/`, import.meta.url).pathname;fs.mkdirSync(out,{recursive:true});return out;};
