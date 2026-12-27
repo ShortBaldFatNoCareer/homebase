@@ -13,13 +13,13 @@ function scene(m,o){const [a,b]=BG[m];let s='';
  } else {
   const hill={content:'#5fab96',happy:'#8cc36c',zoomies:'#f2607a'}[m];
   if(m==='happy') s+=`<circle cx="690" cy="104" r="58" fill="#fff3c4"/>`;
-  if(m==='zoomies') s+=`<g stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".9"><path d="M36,330 h84 M22,400 h110 M50,470 h74 M690,330 h84 M676,400 h104 M690,470 h70"/></g>`;
+  if(m==='zoomies') s+=`<g stroke="#fff" stroke-width="10" stroke-linecap="round" opacity=".9"><path d="M640,150 h110 M676,210 h90 M700,540 h74"/></g>`;
   s+=`<path d="M0,610 Q220,565 420,602 T800,590 V720 H0Z" fill="${hill}"/><ellipse cx="400" cy="${m==='zoomies'?690:684}" rx="${m==='zoomies'?165:220}" ry="22" fill="#000" opacity=".15"/>`;
-  const dog=sitting(m,o,{content:8,happy:-6,zoomies:-20}[m]);
-  s+=m==='zoomies'?`<g transform="translate(56,40) scale(.86) rotate(-5 400 400)">${dog}</g>`:`<g transform="translate(48,72) scale(.88)">${dog}</g>`;
+  const dog=m==='zoomies'?'':sitting(m,o,{content:8,happy:-6}[m]);
+  s+=m==='zoomies'?`<g transform="translate(26,58) scale(.84) rotate(-4 400 400)">${run(m,o)}</g>`:`<g transform="translate(48,72) scale(.88)">${dog}</g>`;
   if(m==='happy') s+=ball(142,640,36)+`<g fill="#ef6f8e">${[[120,180,1],[176,110,.65],[700,300,.8]].map(([x,y,k])=>`<path transform="translate(${x},${y}) scale(${k})" d="M0,26 C-46,-8 -24,-40 0,-16 C24,-40 46,-8 0,26Z"/>`).join('')}</g>`;
   if(m==='content') s+=ball(664,656,32);
-  if(m==='zoomies') s+=ball(664,196,36)+`<g fill="#fff3c4">${[[110,150],[96,580],[716,570]].map(([x,y])=>`<path transform="translate(${x},${y})" d="M0,-24 L7,-7 L24,0 L7,7 L0,24 L-7,7 L-24,0 L-7,-7Z"/>`).join('')}</g><path d="M700,230 q30,30 26,70" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 16"/>`;
+  if(m==='zoomies') s+=ball(74,560,34)+`<g fill="#fff3c4">${[[96,110],[560,90],[752,236]].map(([x,y])=>`<path transform="translate(${x},${y})" d="M0,-24 L7,-7 L24,0 L7,7 L0,24 L-7,7 L-24,0 L-7,-7Z"/>`).join('')}</g><path d="M112,520 q30,-34 66,-38" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 16"/>`;
  }
  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 720" width="800" height="720"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="800" height="720" fill="url(#g)"/>${s}</svg>`;}
 const moods=['sleepy','content','happy','zoomies'],fits=['plain',...Object.keys(BANDANAS).filter(o=>o!=='paws'),'bowtie','sweater','party','shades','crown','flowers','beanie','cowboy','wizard','pirate'];
@@ -43,14 +43,14 @@ function home(m){const h=HOME[m];
  return fade(...h.wall,f=>box(0,0,1200,350,f,'none',0))+box(0,322,1200,22,h.trim,'none',0)
  +fade(...h.floor,f=>box(0,344,1200,136,f,'none',0))+st('M0,378 H1200 M0,424 H1200 M180,344 V378 M520,344 V378 M930,344 V378 M60,378 V424 M330,378 V424 M860,378 V424 M1130,378 V424 M220,424 V480 M1010,424 V480',h.plank,3)
  +at(976,166,1.05,window(view(m),h.frame,h.line))
- +at(334,96,.82,frame(120,96,print(0,4,2.1).replaceAll('#fff',h.sofa[1])),-3)+at(196,84,.7,frame(92,112,heart('#ef6f8e')(0,4,1.5)),2)
- +(m==='sleepy'?glow(74,116,210,'#ffd98a',.55):'')+at(74,250,.86,lamp(m==='sleepy'))
- +at(286,276,.98,sofa(...h.sofa))+at(1150,322,.9,plant());}
+ +at(236,92,.82,frame(120,96,print(0,4,2.1).replaceAll('#fff',h.sofa[2])),-3)
+ +(m==='sleepy'?glow(34,116,210,'#ffd98a',.55):'')+at(34,250,.86,lamp(m==='sleepy'))
+ +at(208,276,.92,sofa(...h.sofa))+glow(610,215,300,m==='sleepy'?'#aebcff':'#fff',m==='sleepy'?.3:.55)+at(1150,322,.9,plant());}
 function banner(m,o){const h=HOME[m];let s=home(m);
  const rug=(x,y,rx,ry)=>oval(x,y,rx,ry,h.rug[0])+oval(x,y-5,rx-26,ry-14,h.rug[1]);
- if(m==='sleepy') s+=rug(640,446,370,62)+at(280,-100,.85,nap(m,o))+`<g fill="#fff">${[[772,196,.62],[812,152,.84],[862,100,1.1]].map(([x,y,k])=>`<path transform="translate(${x},${y}) scale(${k})" d="M0,0 H34 V9 L15,31 H35 V42 H-2 V33 L18,11 H0Z"/>`).join('')}</g>`;
- if(m==='content') s+=rug(620,448,360,58)+at(324,-42,.74,loaf(m,o))+ball(900,436,28);
- if(m==='happy') s+=rug(620,462,380,58)+at(324,74,.74,sitting(m,o,-6))+ball(912,430,30)+[[770,70,.9],[814,116,.6],[446,76,.7]].map(([x,y,k])=>heart('#ef6f8e')(x,y,k*1.8)).join('');
- if(m==='zoomies') s+=rug(620,452,390,46)+oval(620,462,230,12,'#000').replace('/>',' opacity=".14"/>')+`<g stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".9"><path d="M880,300 h70 M900,372 h130 M960,412 h110"/></g>`+at(338,30,.67,run(m,o),-3)+ball(222,372,28)+st('M252,346 q26,-30 58,-34','#fff',6).replace('/>',' stroke-dasharray="3 15"/>')+spark(800,66,1)+spark(744,30,.6);
+ if(m==='sleepy') s+=rug(690,446,370,62)+at(330,-100,.85,nap(m,o))+`<g fill="#fff">${[[690,120,.62],[726,78,.84],[770,30,1.1]].map(([x,y,k])=>`<path transform="translate(${x},${y}) scale(${k})" d="M0,0 H34 V9 L15,31 H35 V42 H-2 V33 L18,11 H0Z"/>`).join('')}</g>`;
+ if(m==='content') s+=rug(620,448,360,58)+at(314,-42,.74,loaf(m,o))+ball(948,436,26);
+ if(m==='happy') s+=rug(610,448,350,30)+oval(600,460,150,10,'#000').replace('/>',' opacity=".14"/>')+at(338,19,.655,sitting(m,o,-6))+ball(880,440,26)+[[776,60,.8],[430,120,.6]].map(([x,y,k])=>heart('#ef6f8e')(x,y,k*1.8)).join('');
+ if(m==='zoomies') s+=rug(620,452,390,46)+oval(620,462,230,12,'#000').replace('/>',' opacity=".14"/>')+`<g stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".9"><path d="M880,300 h70 M900,372 h130 M960,412 h110"/></g>`+at(328,30,.67,run(m,o),-3)+ball(222,372,28)+st('M252,346 q26,-30 58,-34','#fff',6).replace('/>',' stroke-dasharray="3 15"/>')+spark(800,66,1)+spark(744,30,.6);
  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 480" width="1200" height="480">${s}</svg>`;}
 await Promise.all(all.map(([m,f])=>sharp(Buffer.from(banner(m,f))).png({palette:true,colours:128,dither:.6,effort:10}).toFile(`${out}banner_${m}_${f}.png`)));
