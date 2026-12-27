@@ -8,11 +8,11 @@ import logging
 import discord
 
 from . import ui
-from .core import db, wilson
+from .core import db, points, wilson
 
 log = logging.getLogger("homebase")
 
-FULL = 1800  # Discord allows 2000, and thanks can still join a full one
+FULL = 1600  # Discord allows 2000, and a full one can still get thanks and longer lines
 
 
 def _load(conn) -> dict:
@@ -33,13 +33,13 @@ def _view(bot, state: dict) -> discord.ui.View:
 
 
 async def _edit(bot, state: dict) -> bool:
-    """False if the post is gone."""
+    """False if the post is gone. Kept first, so that an edit Discord refuses shows up with the next one."""
+    db.set_setting(bot.conn, "feed", json.dumps(state))
     try:
         await bot.home_channel("home").get_partial_message(state["message"]).edit(
             content=_body(state), view=_view(bot, state), allowed_mentions=discord.AllowedMentions.none())
     except discord.NotFound:
         return False
-    db.set_setting(bot.conn, "feed", json.dumps(state))
     return True
 
 
@@ -77,14 +77,14 @@ async def take_back(bot, key: str, text: str) -> None:
     async with bot.feed_lock:
         state = _load(bot.conn)
         rows = [row for row in state["rows"] if row["key"] != key]
-        if not any(row["who"] for row in rows):  # nothing left to be thanked for
-            rows = [row for row in rows if not row["key"].startswith("thanks:")]
+        doers = {str(person) for row in rows for person in row["who"]}  # a thank-you goes too if nothing of the other's is left
+        rows = [row for row in rows if not row["key"].startswith("thanks:") or doers - {row["key"].removeprefix("thanks:")}]
         try:
-            if len(rows) < len(state["rows"]):
+            if any(row["key"] == key for row in state["rows"]):
                 if rows:
-                    await _edit(bot, {**state, "rows": rows})
+                    await _edit(bot, {**state, "rows": rows, "cheer": ""})
                     return
-                db.set_setting(bot.conn, "feed", json.dumps({**state, "message": 0, "rows": []}))
+                db.set_setting(bot.conn, "feed", json.dumps({**state, "message": 0, "rows": [], "cheer": ""}))
                 await bot.home_channel("home").get_partial_message(state["message"]).delete()
                 return
         except discord.NotFound:
@@ -92,6 +92,8 @@ async def take_back(bot, key: str, text: str) -> None:
         except (discord.HTTPException, AttributeError):  # AttributeError: the room is gone
             log.warning("could not take a line back from #home", exc_info=True)
             return
+    if key.startswith("care:") and not points.paid(bot.conn, key):  # an unpaid extra was never in #home
+        return
     await add(bot, text)
 
 
@@ -105,6 +107,8 @@ async def change(bot, key: str, text: str, who: list[int]) -> None:
                 await _edit(bot, {**state, "rows": rows})
             except discord.HTTPException:
                 log.warning("could not change a line in #home", exc_info=True)
+            return
+    await add(bot, text, key=key, who=who)  # the line is on an older post
 
 
 async def undone(interaction: discord.Interaction, key: str, text: str) -> None:
@@ -124,13 +128,11 @@ async def undone(interaction: discord.Interaction, key: str, text: str) -> None:
 async def thank(interaction: discord.Interaction, text: str) -> None:
     """Add the thank-you to the post it was pressed on, once per person."""
     bot, post, key = interaction.client, interaction.message, f"thanks:{interaction.user.id}"
+    await interaction.response.defer()  # somebody else's line may be on its way, and Discord waits 3 seconds
     async with bot.feed_lock:
         state = _load(bot.conn)
         if state["message"] == post.id:
             state["rows"] = [*(row for row in state["rows"] if row["key"] != key), {"key": key, "text": text, "who": []}]
-            await interaction.response.edit_message(content=_body(state), view=_view(bot, state))
-            db.set_setting(bot.conn, "feed", json.dumps(state))
-        elif text in post.content.splitlines():
-            await interaction.response.defer()
-        else:
-            await interaction.response.edit_message(content=ui.clip(f"{post.content}\n{text}", 2000))
+            await _edit(bot, state)
+        elif text not in post.content.splitlines():
+            await interaction.edit_original_response(content=ui.clip(f"{post.content}\n{text}", 2000))

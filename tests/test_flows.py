@@ -1137,6 +1137,19 @@ def test_a_workout_tapped_by_mistake_can_be_undone(run):
             undone = await fake.click(ANN, asked.messages[-1], "Yes")
             assert f"Undid Gym, {minutes} min" in undone.text and points.balance(bot.conn, ANN) == left
             assert not any(f"Gym, {minutes} min" in m["content"] for m in fake.in_channel("home"))
+        # a menu left open doesn't reach a newer workout, though the database gives it the same id
+        await fake.command(ANN, "fit log", kind="Run", minutes=20)
+        menu = await fake.click(ANN, board, "Undo")
+        await fake.command(ANN, "fit undo_log")
+        fake.clock[0] += timedelta(minutes=1)
+        await fake.command(ANN, "fit log", kind="Yoga", minutes=20)
+        assert "already undone" in (await fake.click(ANN, menu.messages[-1], "Yes")).text and points.balance(bot.conn, ANN) == 20
+        fake.clock[0] += timedelta(minutes=1)
+        await fake.command(ANN, "wilson walked")
+        menu = (await fake.click(ANN, board, "Undo")).messages[-1]
+        assert [o["label"] for o in fake.button(menu, 3)["options"]] == ["Yoga, 20 min", "Dishes"]
+        await fake.command(ANN, "undo")
+        await fake.command(ANN, "undo")
         assert "**Dishes**" in (await fake.click(ANN, board, "Undo")).text
 
     run(scenario)
@@ -1554,12 +1567,19 @@ def test_the_running_post_starts_again_below_the_talk_on_a_new_day_and_when_full
         for _ in range(12):
             await bot.post("home", "x" * 200)
         assert third["content"] != "Four" and fake.in_channel("home")[-1] is not third
-        assert all(len(m["content"]) <= 1800 for m in fake.in_channel("home"))
+        assert all(len(m["content"]) <= 1600 for m in fake.in_channel("home"))
         # one that was deleted by hand doesn't swallow what comes next
         del fake.messages[int(fake.in_channel("home")[-1]["id"])]
         await bot.post("home", "Five")
         assert fake.in_channel("home")[-1]["content"] == "Five"
         # everything at once still lands, each once
+        request = bot.http.request
+
+        async def slow(route, **kwargs):
+            await asyncio.sleep(0.001)
+            return await request(route, **kwargs)
+
+        bot.http.request = slow
         await asyncio.gather(*(bot.post("home", f"Six {n}") for n in range(5)))
         assert sorted(fake.in_channel("home")[-1]["content"].splitlines()[1:]) == [f"Six {n}" for n in range(5)]
 
@@ -1585,6 +1605,55 @@ def test_undo_clears_its_line_or_says_so_when_the_post_is_old(run):
         assert points.balance(bot.conn, ANN) == 0
 
     run(scenario)
+
+
+def test_the_running_post_keeps_up_with_what_changes_later(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        for uid in (ANN, BEN):
+            bot.conn.execute("INSERT INTO achievements VALUES(?,'first_chore','2027-01-01')", (uid,))
+        for name in ("Dishes", "Trash", "Mop", "Bins"):
+            chores.add(bot.conn, name, 10, "daily", bot.today())
+        home = lambda: fake.in_channel("home")[-1]["content"]
+        dishes, trash = await do_chore(fake, ANN, "Dishes"), await do_chore(fake, BEN, "Trash")
+        post = fake.in_channel("home")[-1]
+        await fake.click(ANN, post, "Thanks")
+        await fake.click(BEN, trash, "Undo")  # what Ann said thanks for is gone, and so is Wilson's cheer for it
+        assert home().splitlines() == ["✅ Ann did **Dishes** · +10 pts"]
+
+        mop = await do_chore(fake, ANN, "Mop")
+        fake.store(int(post["channel_id"]), {"content": "Hi!"}, [], author=BEN)
+        await bot.post("home", "Something else")
+        await fake.click(ANN, dishes, "We did it together")  # that line is on the post above the talk
+        assert "Ann & Ben did **Dishes** together" in home() and fake.in_channel("home")[-1] is not post
+
+        fake.store(int(post["channel_id"]), {"content": "Hello!"}, [], author=ANN)
+        await do_chore(fake, ANN, "Bins")
+        latest, patch = fake.in_channel("home")[-1], fake.patch
+        bins = (await fake.click(ANN, await redraw(bot, fake), "Undo")).messages[-1]
+
+        def refuse(mid, *args):
+            if mid == int(latest["id"]):
+                raise fake.error(discord.HTTPException, 500)
+            return patch(mid, *args)
+
+        await bot.post("home", "One more thing")
+        fake.patch = refuse
+        await fake.click(ANN, bins, "Yes")
+        assert "Bins" in latest["content"]  # Discord had a hiccup
+        fake.patch = patch
+        await bot.post("home", "And another")
+        assert latest["content"].splitlines() == ["One more thing", "And another"] and mop
+
+        for _ in range(4):
+            fake.clock[0] += timedelta(minutes=1)
+            extra = await fake.command(ANN, "wilson walked")
+        before = home()
+        assert "No extra points" in extra.text
+        await fake.click(ANN, extra.messages[-1], "Undo")
+        assert home() == before  # an unpaid extra was never mentioned
+
+    run(scenario, expected=("could not take a line back",))
 
 
 def test_a_button_on_an_older_kind_of_post_still_works(run):

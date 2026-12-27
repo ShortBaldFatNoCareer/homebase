@@ -18,25 +18,27 @@ def last(conn, user_id: int, now: datetime):
     row = conn.execute(f"""SELECT * FROM ledger l WHERE l.user_id=? AND l.created_at>=? AND {KINDS} AND {STANDING}
                            ORDER BY l.created_at DESC, l.id DESC LIMIT 1""", (user_id, _since(now))).fetchone()
     workout = _workout(conn, user_id, now)
-    if workout and (row is None or workout["created_at"] >= row["created_at"]):
-        return {"ref": f"workout:{workout['id']}", "note": f"{workout['kind']}, {workout['minutes']} min"}
-    return row
+    return workout if workout and (row is None or workout["created_at"] >= row["created_at"]) else row
 
 
-def _workout(conn, user_id: int, now: datetime):
+def _workout(conn, user_id: int, now: datetime) -> dict | None:
     # from the log itself, because a short workout pays nothing. An earlier week is settled
-    return conn.execute("SELECT * FROM workouts WHERE user_id=? AND created_at>=? AND local_date>=? ORDER BY id DESC LIMIT 1",
-                        (user_id, _since(now), clock.week_start(clock.household_day(now)).isoformat())).fetchone()
+    row = conn.execute("SELECT * FROM workouts WHERE user_id=? AND created_at>=? AND local_date>=? ORDER BY id DESC LIMIT 1",
+                       (user_id, _since(now), clock.week_start(clock.household_day(now)).isoformat())).fetchone()
+    # the time is in the ref because the database hands out a deleted workout's id again
+    return row and {"ref": f"workout:{row['id']}:{row['created_at']}", "note": f"{row['kind']}, {row['minutes']} min",
+                    "created_at": row["created_at"], "user_ids": [user_id]}
 
 
-def recent(conn, now: datetime) -> list[dict]:
-    """What either person can take back, whoever did it, newest first: ref, note and user_ids. Workouts are each person's own."""
+def recent(conn, user_id: int, now: datetime) -> list[dict]:
+    """What this person can take back, whoever did it, newest first: ref, note and user_ids. Of the workouts, only their own latest."""
     found: dict[str, dict] = {}
     for row in conn.execute(f"SELECT * FROM ledger l WHERE l.created_at>=? AND {KINDS} AND {STANDING} ORDER BY l.created_at DESC, l.id DESC",
                             (_since(now),)):
         item = found.setdefault(key(conn, row["ref"]), {"ref": row["ref"], "note": row["note"], "user_ids": []})
         item["user_ids"].append(row["user_id"])
-    return list(found.values())
+    workout = _workout(conn, user_id, now)
+    return [*([workout] if workout else []), *found.values()]
 
 
 def key(conn, ref: str) -> str:
@@ -60,10 +62,10 @@ def take_back(conn, ref: str, user_id: int, now: datetime) -> str:
     kind, item_id, *rev = ref.split(":")
     if kind == "workout":
         row = _workout(conn, user_id, now)
-        if row is None or row["id"] != int(item_id):
+        if row is None or row["ref"] != ref:
             raise UserError("That workout isn't your latest any more, or it was already undone.")
         fitness.undo_last(conn, user_id, now)
-        return f"↩️ Undid {row['kind']}, {row['minutes']} min."
+        return f"↩️ Undid {row['note']}."
     if conn.execute("SELECT 1 FROM ledger WHERE ref=?", (f"undo:{ref}",)).fetchone():
         raise UserError("That one was already undone.")
     if kind == "care":

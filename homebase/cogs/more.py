@@ -92,7 +92,7 @@ class OpenProject(ui.GatedView):
 async def ask_undo(interaction: discord.Interaction) -> None:
     """Name what would be taken back before doing it, and offer the rest of the last two days."""
     bot, now = interaction.client, interaction.client.now()
-    row, others = undo.last(bot.conn, interaction.user.id, now), undo.recent(bot.conn, now)
+    row, others = undo.last(bot.conn, interaction.user.id, now), undo.recent(bot.conn, interaction.user.id, now)
     if row:
         mine = undo.key(bot.conn, row["ref"])
         others = [item for item in others if undo.key(bot.conn, item["ref"]) != mine]
