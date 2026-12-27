@@ -2690,7 +2690,7 @@ def test_a_workout_plan_is_picked_and_followed_by_tapping(run):
     async def scenario(bot, fake):
         await household(fake)
         room = await gym(bot, fake)
-        assert room["pinned"] and [a["filename"] for a in room["attachments"]] == ["workout.png"]
+        assert room["pinned"] and [a["filename"] for a in room["attachments"]] == ["fitness.png"]
         assert labels(room) == ["Workout", "Food", "My plan", "Progress", "What I share"] and "Tap **📝 My plan**" in shown(room)
         for label in labels(room):
             assert "private household bot" in (await fake.click(STRANGER, room, label)).text
