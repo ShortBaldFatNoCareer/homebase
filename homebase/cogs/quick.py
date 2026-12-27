@@ -62,11 +62,11 @@ class RetryView(ui.GatedView):
         await interaction.response.send_modal(QuickModal(self.form, self.typed))
 
 
-def _number(text: str, default: int) -> int:
+def whole_number(text: str, default: int) -> int:
     if not text:
         return default
     if not text.isdecimal():
-        raise UserError(f"Points should be a whole number, like {default}.")
+        raise UserError("Points should be a whole number, like 10.")
     return int(text)
 
 
@@ -90,7 +90,7 @@ async def _thinking(interaction: discord.Interaction) -> None:
 
 async def save_chore(interaction, name: str, often: str, points: str, who: str) -> None:
     bot = interaction.client
-    value = _number(points, 10)
+    value = whole_number(points, 10)
     if who.casefold() in ("", "anyone", "either"):
         owner = None
     elif who.casefold() in ("turns", "take turns", "both", "rotate"):
@@ -134,14 +134,14 @@ async def save_bill(interaction, name: str, amount: str, due: str, often: str) -
 
 
 async def _save_task(interaction, project_id: int, title: str, points: str) -> None:
-    text = new_task(interaction.client, project_id, title, _number(points, 10))
+    text = new_task(interaction.client, project_id, title, whole_number(points, 10))
     await _thinking(interaction)
     await tell(interaction, text)
 
 
 async def save_project(interaction, name: str, title: str, points: str) -> None:
     bot = interaction.client
-    value = _number(points, 10)
+    value = whole_number(points, 10)
     with db.tx(bot.conn):  # a refused task must not leave an empty project behind for the retry to trip on
         project_id = projects.create(bot.conn, name, "", bot.now())
         text = new_task(bot, project_id, title, value)
@@ -243,41 +243,57 @@ class AddButton(ui.GatedButton, template=r"hb:quick:add"):
         await interaction.response.send_message("What would you like to add?", view=AddMenu(), ephemeral=True)
 
 
+class PlanDinnerButton(ui.GatedButton, template=r"hb:quick:dinner"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Plan dinner", emoji="🍽️", custom_id="hb:quick:dinner"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(QuickModal(FORMS["dinner"]))
+
+
 # key: (emoji, title, text). {home}, {dashboard}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
-              "• Tap **➕ Add** in {dashboard} to put anything in.\n"
-              "• Look at {dashboard} to see today. Tap a ✅ when you've done something.\n"
-              "• `/me` shows your points. `/undo` takes back a slip."),
+              "• {dashboard} is today. Tap a thing when it's done.\n"
+              "• Tap **➕ Add** there to put anything in.\n"
+              "• **☰ More** has your points, the week so far and the rest. **↩️ Undo my last** in there takes back a slip."),
     "chores": ("🧹", "Chores & points",
                "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
-               "• Did it together? Tap **🤝 We did it together**.\n"
-               "• Add one with **➕ Add** > Chore. Change or remove with `/chore edit`, `/chore remove`.\n"
-               "• Going away? `/away` pauses streaks."),
+               "• Did it together? Tap **🤝 We did it together** on the post in {home}.\n"
+               "• Add one with **➕ Add** > Chore. See them all with **☰ More** > All chores.\n"
+               "• Going away? **☰ More** > Away pauses streaks.\n"
+               "• Change or remove one with `/chore edit` or `/chore remove`."),
     "meals": ("🍽️", "Meals & groceries",
-              "• Plan with **➕ Add** > Dinner. After cooking, `/meal cooked` earns points.\n"
+              "• Tap **🍽️ Plan dinner** in {dashboard}, then **🍳 Cooked** when it's made. That earns points.\n"
+              "• Stuck? **☰ More** > Wilson picks dinner, from your saved recipes.\n"
               "• Add shopping with **➕ Add** > Groceries, then tap items in {groceries} as you buy them.\n"
-              "• Save recipes with `/meal recipe_add`; `/meal shop` puts their ingredients on the list."),
+              "• Save recipes with `/meal recipe_add`. `/meal shop` puts their ingredients on the list."),
     "workouts": ("💪", "Workouts",
-                 "• Tap **💪 Log workout** in {dashboard}. 10 minutes or more earns points.\n"
+                 "• Tap **💪 Workout** in {dashboard}. 10 minutes or more earns points.\n"
                  "• Pick your weekly goal with `/fit target`.\n"
                  "• `/fit history` graphs your weeks. `/fit weight` is private to you."),
     "bills": ("🧾", "Bills & calendar",
               "• **➕ Add** > Bill or Event.\n"
-              "• When a bill reminder arrives, tap **✅ Paid**.\n"
+              "• On the day a bill is due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}.\n"
               "• `/bill list` and `/event agenda` show what's coming. `/bill chart` graphs spending."),
     "projects": ("📸", "Projects & photos",
                  "• **➕ Add** > Project task, then `/project view` to tick tasks off.\n"
                  "• Save a picture with `/photo add`. It lands in {photos}.\n"
-                 "• `/photo random` brings back a memory."),
+                 "• **☰ More** > Memory brings one back."),
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
                "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
-               "• Dress him up with **🛍️ Outfits**, on the same panel."),
+               "• Dress him up with **🛍️ Outfits**, on the same panel.\n"
+               "• **☰ More** > Note has him carry a few words to your partner."),
     "store": ("🎁", "Store",
               "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"
-              "• Your partner taps **Fulfilled** when it happens.\n"
-              "• Make your own rewards with `/store add`, and save together with `/store goal_create`."),
+              "• Your partner taps **Fulfilled** on the post in {home} when it happens.\n"
+              "• Save up together with **☰ More** > Shared goal.\n"
+              "• Make your own rewards with `/store add`."),
 }
 
 
@@ -325,4 +341,4 @@ class Quick(commands.Cog):
 
 async def setup(bot: HomebaseBot) -> None:
     await bot.add_cog(Quick(bot))
-    bot.add_dynamic_items(AddButton, HelpButton)
+    bot.add_dynamic_items(AddButton, HelpButton, PlanDinnerButton)

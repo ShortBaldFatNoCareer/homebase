@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import discord
 from discord import app_commands
 
-from .bot import report_error
+from .bot import report_error, say
 from .core.errors import UserError
 
 COLOR = discord.Color(0x5B8DEF)
@@ -49,6 +49,34 @@ def persistent(*items: discord.ui.Item) -> discord.ui.View:
         view.add_item(item)
     view.stop()
     return view
+
+
+def persistent_layout(*items: discord.ui.Item) -> discord.ui.LayoutView:
+    """persistent() for a Components V2 message, which has no content or embeds. Stopped for the same reason.
+
+    Discord allows 40 components, counting nested ones, and 4000 characters over all its TextDisplays.
+    """
+    view = discord.ui.LayoutView(timeout=None)
+    for item in items:
+        view.add_item(item)
+    view.stop()
+    return view
+
+
+async def tell_both(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None) -> None:
+    """Reply where both people see it: right here, or in #home from Wilson's room, where only the dashboard may stay."""
+    bot = interaction.client
+    extra = {"view": view} if view else {}
+    room = bot.home_channel("dashboard")
+    if room is None or room.id != interaction.channel_id:
+        await say(interaction, text, ephemeral=False, **extra)
+        return
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True, thinking=True)
+    if await bot.post("home", text, **extra):
+        await say(interaction, f"Done, it's in {bot.where('home')}.")
+    else:
+        await say(interaction, text, **extra)
 
 
 class GatedView(discord.ui.View):

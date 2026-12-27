@@ -47,7 +47,7 @@ class LogWorkoutModal(ui.GatedModal, title="Log a workout"):
 
 class LogWorkoutButton(ui.GatedButton, template=r"hb:fit:log"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Log workout", emoji="💪", custom_id="hb:fit:log"))
+        super().__init__(discord.ui.Button(label="Workout", emoji="💪", custom_id="hb:fit:log"))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):

@@ -9,6 +9,7 @@ from ..bot import HomebaseBot, say
 from ..core import db, points, store
 from ..core.errors import UserError
 from .household import announce
+from .quick import Field, Form, QuickModal, whole_number
 
 ACTIONS = {  # key: (core function, button label, style, past tense)
     "ok": (store.fulfil, "✅ Fulfilled", discord.ButtonStyle.success, "fulfilled"),
@@ -123,17 +124,55 @@ class ConfirmView(ui.GatedView):
         await interaction.response.edit_message(content="No problem, nothing spent.", view=None)
 
 
+async def changed(interaction: discord.Interaction, text: str) -> None:
+    """Reply, and tell #home, since it changes what points are worth."""
+    bot: HomebaseBot = interaction.client
+    bot.refresh_dashboard()
+    await interaction.response.send_message(text, ephemeral=True)
+    await bot.post("home", f"{escape_markdown(db.member_name(bot.conn, interaction.user.id))}: {text}")
+
+
+async def start_goal(interaction: discord.Interaction, name: str, target: int) -> None:
+    goal = store.create_goal(interaction.client.conn, name, target, interaction.client.now())
+    await changed(interaction, f"🎯 New shared goal: **{escape_markdown(goal['name'])}**, {target} points.")
+
+
+async def add_to_goal(interaction: discord.Interaction, amount: int) -> None:
+    bot: HomebaseBot = interaction.client
+    goal = store.contribute(bot.conn, interaction.user.id, amount, bot.now())
+    who = escape_markdown(db.member_name(bot.conn, interaction.user.id))
+    text = f"🎯 {who} added {goal['added']} to **{escape_markdown(goal['name'])}**: {goal['total']}/{goal['target']}."
+    reached = goal["status"] == "reached"
+    if reached:
+        text += " You made it! 🎉"
+    bot.refresh_dashboard()
+    await ui.tell_both(interaction, text)
+    if reached:
+        for user_id in store.contributors(bot.conn, goal["id"]):
+            await announce(bot, user_id)
+
+
+async def open_goal(interaction: discord.Interaction) -> None:
+    """A form to add points to the shared goal, or to start one."""
+    conn = interaction.client.conn
+    goal = store.active_goal(conn)
+    if goal:
+        have = points.balance(conn, interaction.user.id)
+        form = Form(f"Save for {goal['name']}", (
+            Field(f"How many points? You have {have}", f"{goal['total']} of {goal['target']} so far", True, 6),),
+            lambda sent, amount: add_to_goal(sent, whole_number(amount, 0)))
+    else:
+        form = Form("Start a shared goal", (
+            Field("What are you saving for?", "Weekend trip", True, 80), Field("How many points?", "2000", True, 6)),
+            lambda sent, name, target: start_goal(sent, name, whole_number(target, 0)))
+    await interaction.response.send_modal(QuickModal(form))
+
+
 class Store(commands.Cog):
     group = app_commands.Group(name="store", description="Rewards and your shared goal")
 
     def __init__(self, bot: HomebaseBot):
         self.bot = bot
-
-    async def _changed(self, interaction: discord.Interaction, text: str) -> None:
-        """Reply, and tell #home, since it changes what points are worth."""
-        self.bot.refresh_dashboard()
-        await interaction.response.send_message(text, ephemeral=True)
-        await self.bot.post("home", f"{escape_markdown(db.member_name(self.bot.conn, interaction.user.id))}: {text}")
 
     @group.command(description="See the rewards and get one")
     async def browse(self, interaction: discord.Interaction) -> None:
@@ -143,7 +182,7 @@ class Store(commands.Cog):
     async def add(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 80],
                   cost: app_commands.Range[int, 1, 100000], note: app_commands.Range[str, 1, 200] | None = None) -> None:
         store.add_reward(self.bot.conn, name, cost, note or "")
-        await self._changed(interaction, f"🎁 Added **{escape_markdown(name.strip())}** for {cost} points.")
+        await changed(interaction, f"🎁 Added **{escape_markdown(name.strip())}** for {cost} points.")
 
     @group.command(description="Change a reward")
     async def edit(self, interaction: discord.Interaction, reward: str, name: app_commands.Range[str, 1, 80] | None = None,
@@ -152,12 +191,12 @@ class Store(commands.Cog):
         if name is None and cost is None and note is None:
             raise UserError("Tell me what to change: name, cost or note.")
         row = store.edit_reward(self.bot.conn, ui.picked_id(reward), name, cost, note)
-        await self._changed(interaction, f"✏️ **{escape_markdown(row['name'])}** now costs {row['cost']} points.")
+        await changed(interaction, f"✏️ **{escape_markdown(row['name'])}** now costs {row['cost']} points.")
 
     @group.command(description="Take a reward out of the store")
     async def remove(self, interaction: discord.Interaction, reward: str) -> None:
         name = store.remove_reward(self.bot.conn, ui.picked_id(reward))
-        await self._changed(interaction, f"🗑️ Removed **{escape_markdown(name)}** from the store.")
+        await changed(interaction, f"🗑️ Removed **{escape_markdown(name)}** from the store.")
 
     @edit.autocomplete("reward")
     @remove.autocomplete("reward")
@@ -186,22 +225,11 @@ class Store(commands.Cog):
     @group.command(description="Start saving for something together")
     async def goal_create(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 80],
                           target: app_commands.Range[int, 1, 1000000]) -> None:
-        goal = store.create_goal(self.bot.conn, name, target, self.bot.now())
-        await self._changed(interaction, f"🎯 New shared goal: **{escape_markdown(goal['name'])}**, {target} points.")
+        await start_goal(interaction, name, target)
 
     @group.command(description="Put points into the shared goal")
     async def goal_add(self, interaction: discord.Interaction, amount: app_commands.Range[int, 1, 1000000]) -> None:
-        goal = store.contribute(self.bot.conn, interaction.user.id, amount, self.bot.now())
-        who = escape_markdown(db.member_name(self.bot.conn, interaction.user.id))
-        text = f"🎯 {who} added {goal['added']} to **{escape_markdown(goal['name'])}**: {goal['total']}/{goal['target']}."
-        reached = goal["status"] == "reached"
-        if reached:
-            text += " You made it! 🎉"
-        self.bot.refresh_dashboard()
-        await interaction.response.send_message(text)
-        if reached:
-            for user_id in store.contributors(self.bot.conn, goal["id"]):
-                await announce(self.bot, user_id)
+        await add_to_goal(interaction, amount)
 
     @group.command(description="Drop the shared goal and refund everyone")
     async def goal_cancel(self, interaction: discord.Interaction) -> None:

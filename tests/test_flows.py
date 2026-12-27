@@ -19,7 +19,8 @@ from homebase.bot import HomebaseBot
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import care, db, events, meals, notes, points
+from homebase.core import (away, bills, care, chores, db, events, fitness, groceries, meals, notes, points, projects,
+                           store)
 
 from .conftest import ANN, BEN, TZ
 
@@ -42,10 +43,48 @@ def member(uid, permissions=None):
     return out
 
 
+V2 = 1 << 15  # the message flag for Components V2
+BUTTON, SELECT, SECTION, TEXT, THUMBNAIL, GALLERY, SEPARATOR, CONTAINER = 2, 3, 9, 10, 11, 12, 14, 17
+CONTAINED = (1, SECTION, TEXT, GALLERY, SEPARATOR)
+PLAIN_EMOJI = set("✅➕❓↩✏✨")  # the ones we use from outside the emoji blocks; a symbol like ☰ is refused
+
+
+def nested(components):
+    """Every component, however deep."""
+    for item in components:
+        yield item
+        yield from nested(item.get("components") or [])
+        if "accessory" in item:
+            yield item["accessory"]
+
+
+def shown(message) -> str:
+    """All the text on a Components V2 message."""
+    return "\n".join(i["content"] for i in nested(message["components"]) if i["type"] == TEXT)
+
+
+def check_v2(components: list, everything: list):
+    assert len(everything) <= 40, "over 40 components"
+    texts = [i["content"] for i in everything if i["type"] == TEXT]
+    assert all(texts), "empty text"
+    assert sum(map(len, texts)) <= 4000, "over 4000 characters"
+    assert {i["type"] for i in components} <= {*CONTAINED, CONTAINER}
+    for item in everything:
+        inside = item.get("components") or []
+        if item["type"] == CONTAINER:
+            assert inside and {i["type"] for i in inside} <= set(CONTAINED)
+        elif item["type"] == SECTION:
+            assert 1 <= len(inside) <= 3 and {i["type"] for i in inside} == {TEXT}
+            assert (item.get("accessory") or {}).get("type") in (BUTTON, THUMBNAIL), "a section needs its accessory"
+        elif item["type"] == GALLERY:
+            assert 1 <= len(item["items"]) <= 10
+
+
 def check_message(body: dict, files: list, kept: list = ()):
     """What Discord would reject."""
     assert len(body.get("content") or "") <= 2000, "content too long"
     names = [f.filename for f in files] + list(kept)
+    pictures = []
     total = 0
     for embed in body.get("embeds") or []:
         parts = [embed.get("title", ""), embed.get("description", ""), embed.get("footer", {}).get("text", "")]
@@ -55,24 +94,37 @@ def check_message(body: dict, files: list, kept: list = ()):
             assert 1 <= len(field["name"]) <= 256 and 1 <= len(field["value"]) <= 1024, field["name"]
             parts += [field["name"], field["value"]]
         total += sum(map(len, parts))
-        for key in ("image", "thumbnail"):
-            url = embed.get(key, {}).get("url", "")
-            if url.startswith("attachment://"):
-                assert url[len("attachment://"):] in names, f"{url} has no file"
+        pictures += [embed.get(key, {}).get("url", "") for key in ("image", "thumbnail")]
     assert total <= 6000, "embeds too long"
-    rows = body.get("components") or []
-    assert len(rows) <= 5
+    components = body.get("components") or []
+    everything = list(nested(components))
+    if (body.get("flags") or 0) & V2:
+        assert not body.get("content") and not body.get("embeds"), "content or embeds next to V2 components"
+        check_v2(components, everything)
+        pictures += [i["media"]["url"] for g in everything if g["type"] == GALLERY for i in g["items"]]
+        pictures += [i["media"]["url"] for i in everything if i["type"] == THUMBNAIL]
+    else:
+        assert len(components) <= 5 and all(row["type"] == 1 for row in components), "V2 components without the flag"
+    for url in pictures:
+        if url.startswith("attachment://"):
+            assert url[len("attachment://"):] in names, f"{url} has no file"
     seen = set()
-    for row in rows:
-        assert 1 <= len(row["components"]) <= 5
-        for item in row["components"]:
-            assert 1 <= len(item["custom_id"]) <= 100 and item["custom_id"] not in seen
-            seen.add(item["custom_id"])
-            assert len(item.get("label") or "") <= 80
-            if item["type"] == 3:
-                assert 1 <= len(item["options"]) <= 25
-                for option in item["options"]:
-                    assert 1 <= len(option["label"]) <= 100 and 1 <= len(option["value"]) <= 100
+    for item in everything:
+        if item["type"] == 1:
+            kinds = [i["type"] for i in item["components"]]
+            assert 1 <= len(kinds) <= 5 and (len(kinds) == 1 or set(kinds) == {BUTTON})
+        if "custom_id" not in item:
+            assert item["type"] != BUTTON
+            continue
+        assert 1 <= len(item["custom_id"]) <= 100 and item["custom_id"] not in seen
+        seen.add(item["custom_id"])
+        assert len(item.get("label") or "") <= 80
+        emoji = (item.get("emoji") or {}).get("name")
+        assert not emoji or ord(emoji[0]) >= 0x1F000 or emoji[0] in PLAIN_EMOJI, f"{emoji} is not an emoji"
+        if item["type"] == SELECT:
+            assert 1 <= len(item["options"]) <= 25
+            for option in item["options"]:
+                assert 1 <= len(option["label"]) <= 100 and 1 <= len(option["value"]) <= 100
     for f in files:
         assert not f.fp.closed and f.fp.read(), "an upload was already consumed"
 
@@ -106,8 +158,12 @@ class FakeDiscord:
 
     # ---- storage
     def store(self, channel_id, body, files, author=APP, flags=0):
+        if body.get("enforce_nonce"):
+            for message in self.messages.values():
+                if message["nonce"] == body["nonce"]:
+                    return message
         mid = next(self.ids)
-        message = {"id": str(mid), "channel_id": str(channel_id), "type": 0, "author": user(author), "pinned": False,
+        message = {"id": str(mid), "nonce": body.get("nonce"), "channel_id": str(channel_id), "type": 0, "author": user(author), "pinned": False,
                    "content": body.get("content") or "", "embeds": body.get("embeds") or [],
                    "components": body.get("components") or [], "flags": body.get("flags", flags), "tts": False,
                    "mentions": [], "mention_roles": [], "mention_everyone": False, "edited_timestamp": None,
@@ -123,8 +179,9 @@ class FakeDiscord:
     def patch(self, mid, body, files):
         message = self.messages[mid]
         replaced = "attachments" in body
-        check_message({**message, **body}, files, [] if replaced else [a["filename"] for a in message["attachments"]])
-        message.update({k: v for k, v in body.items() if k in ("content", "embeds", "components")})
+        flags = message["flags"] | (body.get("flags") or 0) & V2  # an edit can turn V2 on, never off
+        check_message({**message, **body, "flags": flags}, files, [] if replaced else [a["filename"] for a in message["attachments"]])
+        message.update({k: v for k, v in body.items() if k in ("content", "embeds", "components")}, flags=flags)
         if replaced:
             message["attachments"] = [self.attachment(f.filename) for f in files]
         return message
@@ -179,7 +236,8 @@ class FakeDiscord:
                 del self.messages[mid]
                 return None
             return self.messages[mid]
-        if "pins" in path:
+        if (method, path) == ("PUT", "/channels/{channel_id}/messages/pins/{message_id}"):
+            self.messages[int(url[-1])]["pinned"] = True
             return None
         if path == "/guilds/{guild_id}/scheduled-events":
             eid = next(self.ids)
@@ -303,11 +361,10 @@ class FakeDiscord:
         return choices
 
     def button(self, message, label):
-        for row in message["components"]:
-            for item in row["components"]:
-                if (item["type"] == label if isinstance(label, int) else
-                        label in (item.get("label") or "") or label == item["custom_id"]):
-                    return item
+        for item in nested(message["components"]):
+            if (item["type"] == label if isinstance(label, int) else
+                    label in (item.get("label") or "") or label == item.get("custom_id")):
+                return item
         raise AssertionError(f"no button {label!r} in {message['components']}")
 
     async def click(self, uid, message, label, values=None):
@@ -424,7 +481,7 @@ def test_join_before_setup_and_strangers_are_refused(run):
         assert await fake._send(4, STRANGER, fake._command_data("chore done", {"chore": ""})) is not None
         await bot.get_cog("Dashboard").refresh()
         dashboard = fake.in_channel("dashboard")[0]
-        for label in ("Wilson", "Add", "Store", "Grocery list", "Log workout"):
+        for label in ("Wilson", "Add", "Store", "Workout", "More", "Plan dinner"):
             reply = await fake.click(STRANGER, dashboard, label)
             assert "private household bot" in reply.text and reply.ephemeral, label
 
@@ -619,7 +676,7 @@ def test_photos_projects_events_fitness(run):
         assert event
         await fake.command(ANN, "fit log", kind="Walk", minutes=20)
         await bot.get_cog("Dashboard").refresh()
-        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Log workout")
+        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Workout")
         await fake.submit(BEN, opened, "Gym", "45", "")
         for name in ("fit week", "fit history", "recap"):
             await fake.command(ANN, name)
@@ -646,7 +703,6 @@ def test_wilson_shop_and_dashboard_refresh(run):
         await fake.click(ANN, seen.messages[-1], "Pet")
         await fake.click(ANN, dashboard, "Wilson")
         await fake.click(ANN, dashboard, "Store")
-        await fake.click(ANN, dashboard, "Grocery list")
         shop = await fake.command(ANN, "wilson shop")
         assert shop.ephemeral
         await fake.click(ANN, shop.messages[-1], 3, values=["bowtie"])
@@ -655,6 +711,339 @@ def test_wilson_shop_and_dashboard_refresh(run):
         del fake.messages[int(dashboard["id"])]
         await cog.refresh()
         assert len(fake.in_channel("dashboard")) == 1
+
+    run(scenario)
+
+
+@pytest.mark.parametrize("wrong", [
+    {"content": "hi"},
+    {"embeds": [{"title": "hi"}]},
+    {"flags": 0},
+    {"components": [{"type": TEXT, "content": "x"}] * 41},
+    {"components": [{"type": CONTAINER, "components": [{"type": SECTION, "components": [{"type": TEXT, "content": "x"}],
+                                                        "accessory": {"type": THUMBNAIL, "media": {"url": "https://x"}}}] * 14}]},
+    {"components": [{"type": TEXT, "content": "x" * 2001}] * 2},
+    {"components": [{"type": SECTION, "components": [{"type": TEXT, "content": "x"}]}]},
+    {"components": [{"type": GALLERY, "items": [{"media": {"url": "attachment://gone.png"}}]}]},
+    {"components": [{"type": 1, "components": [{"type": BUTTON, "custom_id": "x", "emoji": {"name": "☰"}}]}]},
+])
+def test_the_fake_refuses_what_discord_refuses(wrong):
+    fine = {"flags": V2, "components": [{"type": CONTAINER, "components": [{"type": TEXT, "content": "x"}]}]}
+    check_message(fine, [])
+    with pytest.raises(AssertionError):
+        check_message({**fine, **wrong}, [])
+
+
+async def redraw(bot, fake):
+    """The dashboard after a refresh. Unpacking fails if anything else is left in Wilson's room."""
+    await bot.get_cog("Dashboard").refresh()
+    message, = fake.in_channel("dashboard")
+    return message
+
+
+def labels(message):
+    return [i.get("label") for i in nested(message["components"]) if i["type"] == BUTTON]
+
+
+def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today = bot.conn, bot.today()
+        board = await redraw(bot, fake)
+        text = shown(board)
+        assert board["pinned"] and board["attachments"] and board["flags"] & 4096  # nobody's phone buzzes
+        assert "Wednesday, January 13" in text and "Wilson is napping" in text and "No chores on the list today." in text
+        assert labels(board) == ["Plan dinner", "Wilson", "Add", "Workout", "Store", "☰ More"]
+        assert "0 of 400" in text and "waiting from before" not in text
+
+        chores.add(conn, "Dishes", 10, "daily", today)
+        chores.add(conn, "Trash", 5, "weekly:mon", today - timedelta(days=2), "person", BEN)
+        meals.plan(conn, today, "dinner", "Tacos", cook=BEN)
+        bills.add(conn, "Rent", 120000, "monthly:12", today - timedelta(days=1))
+        bills.add(conn, "Net", 6000, "monthly:13", today)
+        bills.add(conn, "Water", 4000, "monthly:15", today)
+        groceries.add(conn, "milk, eggs", ANN, bot.now())
+        text = shown(board := await redraw(bot, fake))
+        assert labels(board)[:4] == ["Trash · 5 · Ben", "Dishes · 10", "Cooked", "Paid"]
+        assert "0 of 2 chores done today" in text and "waiting from before" in text
+        assert "Trash" not in text and "Dishes" not in text  # the buttons already say it
+        assert "Dinner: Tacos (Ben cooking)" in text and "Rent $1,200.00, still open from Jan 12" in text
+        assert text.count("Rent") == 1 and "Net $60.00, due today" in text and "Water $40.00, due Fri Jan 15" in text
+        assert f"2 things to get in <#{db.get_setting(conn, 'channel:groceries')}>" in text
+
+        store.create_goal(conn, "Weekend trip", 200, bot.now())
+        points.earn(conn, ANN, 100, "chore", "seed", "", bot.now())
+        store.contribute(conn, ANN, 50, bot.now())
+        store.buy(conn, store.add_reward(conn, "Dessert run", 30), ANN, bot.now())
+        text = shown(await redraw(bot, fake))
+        assert "Wilson is happy" in text and "100 of 400" in text
+        assert "Weekend trip ▰▰▱▱▱▱▱▱▱▱ 50 of 200" in text and "Waiting to happen: Dessert run" in text
+        assert "-# **Ann**: level 2 · 20 pts · 🔥 1 day" in text and "-# **Ben**: level 1 · 0 pts" in text
+
+        for number in range(12):
+            chores.add(conn, f"Chore {number}", 1, "once", today)
+        board = await redraw(bot, fake)
+        assert labels(board).index("Cooked") == 12 and "and 2 more in ☰ More > All chores" in shown(board)
+
+        away.add(conn, None, today, today, today)
+        board = await redraw(bot, fake)
+        assert "Away from home" in shown(board) and "of 14" not in shown(board) and labels(board)[0] == "Cooked"
+
+    run(scenario)
+
+
+def test_fullest_dashboard_stays_inside_discords_limits(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today, now = bot.conn, bot.today(), bot.now()
+        week_ago = today - timedelta(days=7)
+        conn.execute("UPDATE members SET name=?", ("_" * 32,))  # every character is escaped, so text doubles
+        for n in range(30):
+            name = f"{n}{'_' * 60}"
+            chores.add(conn, name[:60], 50, "once", week_ago, "person", BEN)
+            bills.add(conn, name[:60], 99999999, "monthly:7" if n < 15 else "monthly:14", week_ago)
+            for day in (today, today + timedelta(days=1)):
+                events.add(conn, name[:100], day, today, at="7pm", location="_" * 100)
+            projects.add_task(conn, projects.create(conn, name, "", now), "Dig")
+        for n in range(9):
+            for kind in ("fed", "walk", "groom"):
+                care.log(conn, kind, ANN, now + timedelta(minutes=n), together=True, again=True)
+        meals.plan(conn, today, "dinner", "_" * 100, cook=BEN)
+        groceries.add(conn, ",".join(f"thing {n}" for n in range(200)), ANN, now)
+        for person in (ANN, BEN):
+            points.earn(conn, person, 900000, "bonus", f"seed{person}", "", now)
+            fitness.log(conn, person, "Run", 30, "", now)
+        for n in range(5):
+            store.buy(conn, store.add_reward(conn, f"{n}{'_' * 79}", 1), ANN, now)
+        store.create_goal(conn, "_" * 80, 999999, now)
+        store.contribute(conn, ANN, 1000, now)
+
+        board = await redraw(bot, fake)  # the fake enforces 40 components and 4000 characters
+        assert labels(board)[12:14] == ["Cooked", "Paid"]
+        # still room for one more chore button and a line about tonight's dream
+        assert len(list(nested(board["components"]))) <= 39 and len(shown(board)) <= 3900
+        for part in ("Fed", "Walked", "Dinner", "still open from", "Still open", "7:00 PM", "0/1 tasks", "workout days",
+                     "200 things", "This week", "999999", "Waiting to happen", "level", "and 18 more in"):
+            assert part in shown(board), part
+
+    run(scenario)
+
+
+class Stopped(Exception):
+    pass
+
+
+@pytest.mark.parametrize("finished", [False, True])
+@pytest.mark.parametrize("step", ["POST", "PUT", "DELETE"])
+def test_old_embed_dashboard_is_replaced_once_even_if_we_stop_halfway(run, step, finished):
+    async def scenario(bot, fake):
+        await household(fake)
+        old = fake.store(db.get_setting(bot.conn, "channel:dashboard"), {"embeds": [{"title": "Today"}]}, [])
+        db.set_setting(bot.conn, "dashboard:message", old["id"])
+        cog, working = bot.get_cog("Dashboard"), bot.http.request
+
+        async def stop(route, **kwargs):  # post, pin, delete: stop just before or just after one of them
+            if route.method != step:
+                return await working(route, **kwargs)
+            if finished:
+                await working(route, **kwargs)
+            raise Stopped
+
+        bot.http.request = stop
+        with pytest.raises(Stopped):
+            await cog.refresh()
+        bot.http.request = working
+        await asyncio.gather(cog.refresh(), cog.refresh())
+        board = await redraw(bot, fake)
+        assert board["id"] != old["id"] and board["flags"] & V2 and board["pinned"]
+        del fake.messages[int(board["id"])]  # deleted by hand
+        again = await redraw(bot, fake)
+        assert again["pinned"] and (await redraw(bot, fake))["id"] == again["id"]
+
+    run(scenario)
+
+
+def test_dashboard_buttons_leave_nothing_in_wilsons_room(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(BEN, "bill add", name="Rent", amount="1200", due="today")
+        await fake.command(BEN, "bill add", name="Net", amount="60", due="today", autopay=True)
+        board = await redraw(bot, fake)
+        # the message isn't tracked, so its buttons work the same after a restart
+        assert int(board["id"]) not in bot._connection._view_store._views
+
+        opened = await fake.click(ANN, board, "Plan dinner")
+        assert (await fake.submit(ANN, opened, "Tacos", "", "")).ephemeral
+        assert "Tacos" in fake.in_channel("home")[-1]["content"]
+
+        stale = board
+        net = await fake.click(ANN, board, "Paid")
+        assert (await fake.submit(ANN, net, "61.50")).ephemeral
+        assert "Net paid: $61.50 by Ann" in fake.in_channel("home")[-1]["content"]
+        board = await redraw(bot, fake)
+        rent = await fake.click(BEN, board, "Paid")
+        paid = fake.in_channel("home")[-1]
+        assert rent.ephemeral and "Rent paid: $1,200.00 by Ben" in paid["content"]
+        twice = await fake.click(ANN, stale, "Paid")
+        assert twice.ephemeral and "already taken care of" in twice.text
+        assert "Paid" not in labels(await redraw(bot, fake))
+        await fake.click(ANN, paid, "Undo")
+        assert "Rent $1,200.00, due today" in shown(await redraw(bot, fake))
+
+    run(scenario)
+
+
+def test_cooked_button_pays_once_and_undo_checks_the_version(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "meal plan", day="today", title="Tacos", cook=BEN)
+        board = await redraw(bot, fake)
+        assert "private household bot" in (await fake.click(STRANGER, board, "Cooked")).text
+        told = await fake.click(BEN, board, "Cooked")
+        post = fake.in_channel("home")[-1]
+        assert told.ephemeral and "Ben cooked Tacos. +20 points" in post["content"]
+        twice = await fake.click(ANN, board, "Cooked")
+        assert twice.ephemeral and "already marked cooked" in twice.text
+        assert (points.balance(bot.conn, ANN), points.balance(bot.conn, BEN)) == (0, 20)
+        board = await redraw(bot, fake)
+        assert "Cooked" not in labels(board) and "Tacos (cooked by Ben)" in shown(board)
+
+        first = dict(post)
+        await fake.click(ANN, post, "Undo")
+        assert "Ann undid cooking Tacos" in post["content"] and post["components"] == []
+        assert points.balance(bot.conn, BEN) == 0
+        await fake.click(ANN, await redraw(bot, fake), "Cooked")
+        again = fake.in_channel("home")[-1]
+        stale = await fake.click(BEN, first, "Undo")  # someone's phone still showed the old button
+        assert stale.ephemeral and "already undone" in stale.text and points.balance(bot.conn, ANN) == 20
+        fake.clock[0] += timedelta(hours=49)
+        late = await fake.click(BEN, again, "Undo")
+        assert late.ephemeral and "48 hours" in late.text and points.balance(bot.conn, ANN) == 20
+
+        await fake.command(BEN, "meal plan", day="today", title="Soup")
+        assert (await fake.command(BEN, "meal cooked")).ephemeral
+        await fake.click(BEN, fake.in_channel("home")[-1], "Undo")
+        assert points.balance(bot.conn, BEN) == 0
+
+    run(scenario)
+
+
+def test_more_menu_looks_things_up_privately(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        board = await redraw(bot, fake)
+        assert (await fake.click(STRANGER, board, "More")).ephemeral
+        opened = await fake.click(ANN, board, "More")
+        menu = opened.messages[-1]
+        assert opened.ephemeral and [len(row["components"]) for row in menu["components"]] == [5, 5]
+        posts = len(fake.in_channel("home"))
+
+        async def tap(label):
+            reply = await fake.click(ANN, menu, label)
+            assert reply.ephemeral, label
+            return reply
+
+        assert "Ann: level 1" in (await tap("My points")).text
+        week = await tap("This week")
+        assert "This week so far" in week.text and len(week.messages[-1]["attachments"]) == 2
+        assert "No chores yet" in (await tap("All chores")).text
+        for n in range(14):
+            chores.add(bot.conn, f"Chore {n}", 5, "once", bot.today())
+        chores.add(bot.conn, "Windows", 5, "once", bot.today() + timedelta(days=9))
+        everything = await tap("All chores")
+        assert "**Windows** · Fri Jan 22 · 5 pts" in everything.text and len(labels(everything.messages[-1])) == 14
+        assert "No photos yet" in (await tap("Memory")).text
+        await fake.command(BEN, "photo add", picture="a.png", caption="us")
+        assert "us" in (await tap("Memory")).text
+        assert "no recipes" in (await tap("Wilson picks dinner")).text
+        assert "Nothing of yours" in (await tap("Undo my last")).text
+        assert "Getting started" in (await tap("Help")).text
+        assert len(fake.in_channel("home")) == posts  # looking is not news
+        assert (await fake.click(ANN, everything.messages[-1], "Chore 13")).ephemeral
+        assert any("did **Chore 13**" in m["content"] for m in fake.in_channel("home")[posts:])
+        await redraw(bot, fake)
+
+    run(scenario)
+
+
+def test_more_menu_tells_home_what_changed(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today = bot.conn, bot.today()
+        menu = (await fake.click(ANN, await redraw(bot, fake), "More")).messages[-1]
+
+        def home():
+            return fake.in_channel("home")[-1]["content"]
+
+        async def form(label, *values):
+            reply = await fake.submit(ANN, await fake.click(ANN, menu, label), *values)
+            assert reply.ephemeral
+            return reply
+
+        # Wilson picks dinner
+        meals.add_recipe(conn, "Tacos", "shells")
+        pick = await fake.click(ANN, menu, "Wilson picks dinner")
+        assert pick.ephemeral
+        await fake.click(ANN, pick.messages[-1], "Pick again")
+        await fake.click(ANN, pick.messages[-1], "Plan it tonight")
+        assert "Tonight's dinner: **Tacos**" in home() and "Tacos" in shown(await redraw(bot, fake))
+
+        # Shared goal: start it, then add to it
+        assert "Try again" in labels((await form("Shared goal", "Trip", "lots")).messages[-1])
+        await form("Shared goal", "Trip", "60")
+        assert "Ann: 🎯 New shared goal: **Trip**, 60 points." in home()
+        points.earn(conn, ANN, 50, "bonus", "seed", "", bot.now())
+        asked = await fake.click(ANN, menu, "Shared goal")
+        assert "You have 50" in asked.callback["data"]["components"][0]["components"][0]["label"]
+        for wrong, words in ((" ", "at least 1"), ("55", "you have 50"), ("-5", "whole number")):
+            assert words in (await form("Shared goal", wrong)).text
+        assert points.balance(conn, ANN) == 50
+        await form("Shared goal", "20")
+        assert "Ann added 20 to **Trip**: 20/60" in home() and points.balance(conn, ANN) == 30
+
+        # Away: a bad answer, just me, home early, then both of us
+        assert "me or both" in (await form("Away", "Sam", "friday")).text
+        assert "before the start" in (await form("Away", "", "yesterday")).text
+        await form("Away", "", "friday")
+        assert "Ann is away Wed Jan 13 to Fri Jan 15" in home()
+        assert away.is_away(conn, ANN, today) and not away.is_away(conn, BEN, today)
+        early = await fake.click(ANN, menu, "Away")
+        assert early.ephemeral and "Home early?" in early.text
+        await fake.click(ANN, early.messages[-1], "back home")
+        assert "Welcome back! Ann" in home() and not away.is_away(conn, ANN, today)
+        twice = await fake.click(ANN, early.messages[-1], "back home")
+        assert twice.ephemeral and "no current or upcoming" in twice.text
+        await form("Away", "both", "friday")
+        assert "The household is away" in home() and "Away from home" in shown(await redraw(bot, fake))
+        await fake.click(BEN, (await fake.click(BEN, menu, "Away")).messages[-1], "back home")
+        assert not away.household_away(conn, today)
+
+        await redraw(bot, fake)
+
+    run(scenario)
+
+
+def test_undo_my_last_names_it_first_and_takes_back_only_that(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today = bot.conn, bot.today()
+        for name in ("Dishes", "Trash"):
+            chores.add(conn, name, 10, "daily", today)
+        board = await redraw(bot, fake)
+        menu = (await fake.click(ANN, board, "More")).messages[-1]
+        await fake.click(ANN, board, "Dishes")
+        asked = await fake.click(ANN, menu, "Undo my last")
+        assert asked.ephemeral and "Your latest: **Dishes**" in asked.text and points.balance(conn, ANN) == 10
+        fake.clock[0] += timedelta(minutes=1)
+        await fake.click(ANN, board, "Trash")
+        moved_on = await fake.click(ANN, asked.messages[-1], "Yes")
+        assert moved_on.ephemeral and "isn't your latest any more" in moved_on.text and points.balance(conn, ANN) == 20
+        asked = await fake.click(ANN, menu, "Undo my last")
+        assert (await fake.click(ANN, asked.messages[-1], "Yes")).ephemeral
+        assert "Ann: ↩️ Undid Trash." in fake.in_channel("home")[-1]["content"] and points.balance(conn, ANN) == 10
+        twice = await fake.click(ANN, asked.messages[-1], "Yes")  # must not go on to undo Dishes
+        assert "isn't your latest any more" in twice.text and points.balance(conn, ANN) == 10
+        await redraw(bot, fake)
 
     run(scenario)
 
@@ -854,9 +1243,8 @@ def test_a_busy_care_day_stays_readable_on_the_dashboard(run):
         for minute, kind in enumerate(("fed", "fed", "fed", "walk", "walk", "walk", "groom")):
             care.log(bot.conn, kind, ANN, bot.now() + timedelta(minutes=minute), together=True, again=True)
         await bot.get_cog("Dashboard").refresh()
-        fields = fake.in_channel("dashboard")[0]["embeds"][0]["fields"]
-        shown = next(f["value"] for f in fields if f["name"] == "🐾 Wilson")
-        assert "Fed" in shown and "Walked" in shown and "Groomed" in shown
+        text = shown(fake.in_channel("dashboard")[0])
+        assert "Fed" in text and "Walked" in text and "Groomed" in text
 
     run(scenario)
 
@@ -865,14 +1253,14 @@ def test_anything_but_now_holds_a_note(run):
     async def scenario(bot, fake):
         await household(fake)
         await bot.get_cog("Dashboard").refresh()
-        dashboard = fake.in_channel("dashboard")[0]
+        more = (await fake.click(ANN, fake.in_channel("dashboard")[0], "More")).messages[-1]
         for when in ("tmrw", "Tomorrow", "in the morning"):
-            opened = await fake.click(ANN, dashboard, "Note")
+            opened = await fake.click(ANN, more, "Note")
             await fake.submit(ANN, opened, "surprise!", when)
         assert bot.conn.execute("SELECT COUNT(*) FROM notes").fetchone()[0] == 3
         assert not any(m["embeds"] for m in fake.in_channel("home"))
         for when in ("", " Now "):
-            opened = await fake.click(ANN, dashboard, "Note")
+            opened = await fake.click(ANN, more, "Note")
             await fake.submit(ANN, opened, "hi", when)
         assert sum(bool(m["embeds"]) for m in fake.in_channel("home")) == 2
 

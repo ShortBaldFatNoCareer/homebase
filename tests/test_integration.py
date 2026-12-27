@@ -110,16 +110,18 @@ def test_weight_never_appears_in_shared_output(conn):
         bot = make_bot(conn)
         bot.now = lambda: at(SUNDAY, 19)
         cog = dashboard.Dashboard(bot)
-        embeds = [dashboard.dashboard_embed(conn, SUNDAY), dashboard.digest_embed(conn, SUNDAY)]
+        embeds = [dashboard.digest_embed(conn, SUNDAY)]
         for final in (True, False):
             embed, files = await cog.recap_message(SUNDAY, final)
             assert len(files) == 2
             embeds.append(embed)
-        return embeds
+        assert all(len(e) <= 6000 for e in embeds)
+        return [*(e.to_dict() for e in embeds), dashboard.dashboard_view(bot, SUNDAY).to_components()]
 
-    for embed in asyncio.run(run()):
-        text = str(embed.to_dict()).lower()
-        assert len(embed) <= 6000 and "187" not in text and "weight" not in text
+    for shared in asyncio.run(run()):
+        text = str(shared).lower()
+        assert "dentist" in text or "together" in text
+        assert "187" not in text and "weight" not in text
 
 
 def test_every_scheduled_job_runs_on_a_real_week(tmp_path):

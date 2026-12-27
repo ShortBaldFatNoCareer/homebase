@@ -8,8 +8,9 @@ from discord.ext import commands
 
 from .. import ui
 from ..bot import say
-from ..core import meals
+from ..core import db, meals
 from ..core.errors import UserError
+from .chores import tell
 from .groceries import changed as groceries_changed
 from .wilson import cheer
 
@@ -36,6 +37,50 @@ def plan_meal(bot, when: date, which: str, title: str, recipe_id: int | None, co
     bot.refresh_dashboard()
     who = f" ({esc(cook_name)} cooking)" if cook_id else ""
     return f"🍽️ {_day(when)} {which}: {esc(meals.get(bot.conn, meal_id)['title'])}{who}"
+
+
+async def cooked(interaction: discord.Interaction, meal_id: int) -> None:
+    """Mark a meal cooked for whoever asked, and tell #home."""
+    from .household import announce
+    bot = interaction.client
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    done = meals.cook(bot.conn, meal_id, interaction.user.id, bot.now())
+    bot.refresh_dashboard()
+    earned = f" +{done['points']} points" if done["points"] else ""
+    await tell(interaction, f"🍳 {esc(db.member_name(bot.conn, interaction.user.id))} cooked {esc(done['title'])}.{earned}{cheer('meal', meal_id)}",
+               ui.persistent(UncookButton(meal_id, done["rev"])))
+    await announce(bot, interaction.user.id)
+
+
+class CookedButton(ui.GatedButton, template=r"hb:meal:cooked:(?P<id>\d+)"):
+    def __init__(self, meal_id: int):
+        super().__init__(discord.ui.Button(label="Cooked", emoji="🍳", style=discord.ButtonStyle.success,
+                                           custom_id=f"hb:meal:cooked:{meal_id}"))
+        self.meal_id = meal_id
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["id"]))
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await cooked(interaction, self.meal_id)
+
+
+class UncookButton(ui.GatedButton, template=r"hb:meal:undo:(?P<id>\d+):(?P<rev>\d+)"):
+    def __init__(self, meal_id: int, rev: int):
+        super().__init__(discord.ui.Button(label="Undo", emoji="↩️", custom_id=f"hb:meal:undo:{meal_id}:{rev}"))
+        self.meal_id, self.rev = meal_id, rev
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls(int(match["id"]), int(match["rev"]))
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        bot = interaction.client
+        title = meals.uncook(bot.conn, self.meal_id, bot.now(), self.rev)
+        who = esc(db.member_name(bot.conn, interaction.user.id))
+        await interaction.response.edit_message(content=f"↩️ {who} undid cooking {esc(title)}.", view=None)
+        bot.refresh_dashboard()
 
 
 class RecipeModal(ui.GatedModal, title="New recipe"):
@@ -66,12 +111,24 @@ class Surprise(ui.GatedView):
         self.bot.refresh_dashboard()
         self.stop()
         was = f" (instead of {esc(old['title'])})" if old and old["title"] != recipe["name"] else ""
-        await interaction.response.edit_message(content=f"🍽️ Tonight's dinner: **{esc(recipe['name'])}**{was}", view=None)
+        text = f"🍽️ Tonight's dinner: **{esc(recipe['name'])}**{was}"
+        await interaction.response.edit_message(content=text, view=None)
+        if interaction.message.flags.ephemeral:  # only they saw it
+            await self.bot.post("home", text)
 
     @discord.ui.button(label="Pick again")
     async def again(self, interaction: discord.Interaction, button: discord.ui.Button):
         self.index = (self.index + 1) % len(self.recipes)
         await interaction.response.edit_message(content=self.text(), view=self)
+
+
+async def surprise(interaction: discord.Interaction, *, private: bool = False) -> None:
+    recipes = meals.suggestions(interaction.client.conn)
+    if not recipes:
+        await say(interaction, "Wilson has no recipes to pick from yet. Save one with /meal recipe_add.")
+        return
+    view = Surprise(interaction.client, recipes)
+    await say(interaction, view.text(), view=view, ephemeral=private)
 
 
 class Meals(commands.Cog):
@@ -109,17 +166,12 @@ class Meals(commands.Cog):
 
     @meal.command(name="cooked", description="Mark a meal cooked (dinner earns points)")
     @app_commands.choices(slot=SLOT_CHOICES)
-    async def cooked(self, interaction: discord.Interaction, day: str = "today", slot: Slot = None):
+    async def cooked_(self, interaction: discord.Interaction, day: str = "today", slot: Slot = None):
         when, which = self._date(day), slot.value if slot else "dinner"
         row = meals.find(self.bot.conn, when, which)
         if row is None:
             raise UserError(f"Nothing is planned for that {which}. Add it with /meal plan first.")
-        done = meals.cook(self.bot.conn, row["id"], interaction.user.id, self.bot.now())
-        self.bot.refresh_dashboard()
-        earned = f" +{done['points']} points" if done["points"] else ""
-        await share(interaction, f"🍳 {esc(interaction.user.display_name)} cooked {esc(done['title'])}.{earned}{cheer('meal', row['id'])}")
-        from .household import announce
-        await announce(self.bot, interaction.user.id)
+        await cooked(interaction, row["id"])
 
     @meal.command(name="clear", description="Take a meal off the plan")
     @app_commands.choices(slot=SLOT_CHOICES)
@@ -138,13 +190,8 @@ class Meals(commands.Cog):
         await say(interaction, ui.clip(text, 2000), ephemeral=False)
 
     @meal.command(name="surprise", description="Let Wilson pick dinner")
-    async def surprise(self, interaction: discord.Interaction):
-        recipes = meals.suggestions(self.bot.conn)
-        if not recipes:
-            await say(interaction, "Wilson has no recipes to pick from yet. Save one with /meal recipe_add.")
-            return
-        view = Surprise(self.bot, recipes)
-        await say(interaction, view.text(), view=view, ephemeral=False)
+    async def surprise_(self, interaction: discord.Interaction):
+        await surprise(interaction)
 
     @meal.command(name="recipe_add", description="Save a recipe")
     async def recipe_add(self, interaction: discord.Interaction):
@@ -169,3 +216,4 @@ class Meals(commands.Cog):
 
 async def setup(bot):
     await bot.add_cog(Meals(bot))
+    bot.add_dynamic_items(CookedButton, UncookButton)

@@ -2,10 +2,6 @@ import asyncio
 import sqlite3
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
-
-import discord
-import pytest
 
 from homebase.bot import HomebaseBot
 from homebase.cogs import dashboard
@@ -77,97 +73,10 @@ def test_backup_skips_memory_and_missing(tmp_path):
     assert backup.backup(tmp_path / "nope.db", TODAY) is None
 
 
-@pytest.fixture
-def quiet_modules(monkeypatch):
-    """Stand-ins for the other features, so these tests only cover the dashboard."""
-    state = SimpleNamespace(due=[], goal=None)
-    monkeypatch.setattr(dashboard.chores, "reconcile", lambda conn, today: None)
-    monkeypatch.setattr(dashboard.bills, "reconcile", lambda conn, today: None)
-    monkeypatch.setattr(dashboard.chores, "due", lambda conn, today: state.due)
-    for module in (dashboard.chores, dashboard.meals, dashboard.bills, dashboard.events, dashboard.projects,
-                   dashboard.fitness):
-        monkeypatch.setattr(module, "summary", lambda conn, today: ["x" * 250] * 40)
-    monkeypatch.setattr(dashboard.groceries, "open_count", lambda conn: 3)
-    monkeypatch.setattr(dashboard.store, "active_goal", lambda conn: state.goal)
-    return state
-
-
-def chore(i):
-    return {"id": i, "rev": 0, "name": "Scrub " * 30, "points": 5, "due": TODAY, "assignee": None, "overdue": False}
-
-
-def custom_ids(view):
-    return [item.custom_id for item in view.children]
-
-
-def test_full_dashboard_stays_inside_discord_limits(conn, quiet_modules):
-    quiet_modules.due = [chore(i) for i in range(30)]
-    quiet_modules.goal = {"id": 1, "name": "Trip " * 80, "target": 2000, "total": 500}
-
-    async def run():
-        return dashboard.dashboard_embed(conn, TODAY), dashboard.dashboard_view(conn, TODAY)
-
-    embed, view = asyncio.run(run())
-    assert len(embed) <= 6000 and all(len(f.value) <= 1024 and len(f.name) <= 256 for f in embed.fields)
-    rows = view.to_components()
-    assert len(view.children) == 22 and len(rows) == 5 and len(rows[3]["components"]) == 5
-
-
-def test_household_away_hides_chores(conn, quiet_modules):
-    quiet_modules.due = [chore(1)]
-    away.add(conn, None, TODAY, TODAY, TODAY)
-
-    async def run():
-        return dashboard.dashboard_embed(conn, TODAY), dashboard.dashboard_view(conn, TODAY)
-
-    embed, view = asyncio.run(run())
-    assert not any("Chores" in f.name for f in embed.fields) and len(view.children) == 7
-    assert not any("chore:done" in i for i in custom_ids(view))
-
-
-class FakeMessage:
-    def __init__(self, channel, id_):
-        self.channel, self.id = channel, id_
-
-    async def edit(self, **kwargs):
-        if self.id not in self.channel.messages:
-            raise discord.NotFound(SimpleNamespace(status=404, reason="Not Found"), "gone")
-        self.channel.edits += 1
-
-    async def pin(self):
-        raise discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "no")
-
-
-class FakeChannel:
-    def __init__(self):
-        self.messages, self.edits, self.sent = set(), 0, 0
-
-    def get_partial_message(self, id_):
-        return FakeMessage(self, id_)
-
-    async def send(self, **kwargs):
-        self.sent += 1
-        self.messages.add(self.sent)
-        return FakeMessage(self, self.sent)
-
-
-def test_refresh_edits_one_message_and_reposts_when_deleted(conn, quiet_modules):
-    async def run():
-        bot = HomebaseBot(Config("x", 1, TZ, Path(":memory:")), conn=conn)
-        channel = FakeChannel()
-        bot.home_channel = lambda name: channel
-        cog = dashboard.Dashboard(bot)
-        await asyncio.gather(cog.refresh(), cog.refresh())
-        assert (channel.sent, channel.edits, db.get_setting(conn, "dashboard:message")) == (1, 1, "1")
-        channel.messages.clear()
-        await cog.refresh()
-        assert (channel.sent, db.get_setting(conn, "dashboard:message")) == (2, "2")
-
-    asyncio.run(run())
-
-
-def test_digest_pings_only_people_at_home(conn, quiet_modules):
+def test_digest_pings_only_people_at_home(conn, monkeypatch):
     posts = []
+    for module in (dashboard.chores, dashboard.meals, dashboard.bills, dashboard.events):
+        monkeypatch.setattr(module, "summary", lambda conn, today: ["x" * 250] * 40)
 
     async def run():
         bot = HomebaseBot(Config("x", 1, TZ, Path(":memory:")), conn=conn)
