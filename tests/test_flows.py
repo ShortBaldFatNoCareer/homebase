@@ -715,22 +715,22 @@ def test_wilson_shop_and_dashboard_refresh(run):
     run(scenario)
 
 
-@pytest.mark.parametrize("wrong", [
-    {"content": "hi"},
-    {"embeds": [{"title": "hi"}]},
-    {"flags": 0},
-    {"components": [{"type": TEXT, "content": "x"}] * 41},
-    {"components": [{"type": CONTAINER, "components": [{"type": SECTION, "components": [{"type": TEXT, "content": "x"}],
-                                                        "accessory": {"type": THUMBNAIL, "media": {"url": "https://x"}}}] * 14}]},
-    {"components": [{"type": TEXT, "content": "x" * 2001}] * 2},
-    {"components": [{"type": SECTION, "components": [{"type": TEXT, "content": "x"}]}]},
-    {"components": [{"type": GALLERY, "items": [{"media": {"url": "attachment://gone.png"}}]}]},
-    {"components": [{"type": 1, "components": [{"type": BUTTON, "custom_id": "x", "emoji": {"name": "☰"}}]}]},
+@pytest.mark.parametrize("why,wrong", [
+    ("content or embeds", {"content": "hi"}),
+    ("content or embeds", {"embeds": [{"title": "hi"}]}),
+    ("without the flag", {"flags": 0}),
+    ("over 40", {"components": [{"type": TEXT, "content": "x"}] * 41}),
+    ("over 40", {"components": [{"type": CONTAINER, "components": [
+        {"type": SECTION, "components": [{"type": TEXT, "content": "x"}], "accessory": {"type": THUMBNAIL}}] * 14}]}),
+    ("over 4000", {"components": [{"type": TEXT, "content": "x" * 2001}] * 2}),
+    ("needs its accessory", {"components": [{"type": SECTION, "components": [{"type": TEXT, "content": "x"}]}]}),
+    ("has no file", {"components": [{"type": GALLERY, "items": [{"media": {"url": "attachment://gone.png"}}]}]}),
+    ("not an emoji", {"components": [{"type": 1, "components": [{"type": BUTTON, "custom_id": "x", "emoji": {"name": "☰"}}]}]}),
 ])
-def test_the_fake_refuses_what_discord_refuses(wrong):
+def test_the_fake_refuses_what_discord_refuses(why, wrong):
     fine = {"flags": V2, "components": [{"type": CONTAINER, "components": [{"type": TEXT, "content": "x"}]}]}
     check_message(fine, [])
-    with pytest.raises(AssertionError):
+    with pytest.raises(AssertionError, match=why):
         check_message({**fine, **wrong}, [])
 
 
@@ -747,7 +747,9 @@ def labels(message):
 
 def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
     async def scenario(bot, fake):
-        await household(fake)
+        await fake.command(ANN, "setup")
+        assert "**Together**" not in shown(await redraw(bot, fake))  # nobody has joined yet
+        await fake.command(ANN, "join", partner=BEN)
         conn, today = bot.conn, bot.today()
         board = await redraw(bot, fake)
         text = shown(board)
@@ -909,6 +911,7 @@ def test_cooked_button_pays_once_and_undo_checks_the_version(run):
         assert "Cooked" not in labels(board) and "Tacos (cooked by Ben)" in shown(board)
 
         first = dict(post)
+        assert "private household bot" in (await fake.click(STRANGER, post, "Undo")).text
         await fake.click(ANN, post, "Undo")
         assert "Ann undid cooking Tacos" in post["content"] and post["components"] == []
         assert points.balance(bot.conn, BEN) == 0
@@ -936,6 +939,8 @@ def test_more_menu_looks_things_up_privately(run):
         opened = await fake.click(ANN, board, "More")
         menu = opened.messages[-1]
         assert opened.ephemeral and [len(row["components"]) for row in menu["components"]] == [5, 5]
+        for label in labels(menu):
+            assert "private household bot" in (await fake.click(STRANGER, menu, label)).text, label
         posts = len(fake.in_channel("home"))
 
         async def tap(label):

@@ -81,7 +81,8 @@ def _head(conn, today: date, due: list[dict]) -> str:
         progress = f"{done} of {done + len(due)} chores done today"
     else:
         progress = "No chores on the list today."
-    out = [f"## {today:%A, %B} {today.day}", f"🐶 **Wilson {feeling}**", ui.lines([esc(r) for r in care.day_lines(conn, today)], 800), progress]
+    out = [f"## {today:%A, %B} {today.day}", f"🐶 **Wilson {feeling}**",
+           ui.lines([esc(r) for r in care.day_lines(conn, today)], 800), progress]
     if any(c["overdue"] for c in due):
         out.append("-# 🕓 Some of these are waiting from before")
     return "\n".join(out)
