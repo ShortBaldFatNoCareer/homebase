@@ -15,11 +15,11 @@ def log(conn, user_id: int, kind: str, minutes: int, note: str, now: datetime) -
         raise UserError("Minutes should be between 1 and 600.")
     day = clock.household_day(now)
     with db.tx(conn):
-        conn.execute("INSERT INTO workouts(user_id,kind,minutes,note,local_date,created_at) VALUES(?,?,?,?,?,?)",
-                     (user_id, kind.strip()[:40] or "Workout", minutes, note.strip()[:200], day.isoformat(), clock.utc_text(now)))
+        workout_id = conn.execute("INSERT INTO workouts(user_id,kind,minutes,note,local_date,created_at) VALUES(?,?,?,?,?,?)",
+                                  (user_id, kind.strip()[:40] or "Workout", minutes, note.strip()[:200], day.isoformat(), clock.utc_text(now))).lastrowid
         before = points.balance(conn, user_id)
         bonus = _sync(conn, user_id, day, now)
-        return {"points": points.balance(conn, user_id) - before, "bonus": bonus,
+        return {"id": workout_id, "points": points.balance(conn, user_id) - before, "bonus": bonus,
                 "days": week_count(conn, user_id, day), "target": target(conn, user_id, day)}
 
 
@@ -37,7 +37,7 @@ def undo_last(conn, user_id: int, now: datetime) -> dict:
         conn.execute("DELETE FROM workouts WHERE id=?", (row["id"],))
         before = points.balance(conn, user_id)
         _sync(conn, user_id, day, now)
-        return {"kind": row["kind"], "minutes": row["minutes"], "points": points.balance(conn, user_id) - before}
+        return {"id": row["id"], "kind": row["kind"], "minutes": row["minutes"], "points": points.balance(conn, user_id) - before}
 
 
 def _live_ref(conn, base: str) -> str | None:

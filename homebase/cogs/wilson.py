@@ -6,10 +6,9 @@ from discord import app_commands
 from discord.ext import commands
 from discord.utils import escape_markdown
 
-from .. import scrapbook, ui
+from .. import feed, scrapbook, ui
 from ..bot import HomebaseBot, say
-from ..core import care, db, dreams, points, wilson
-from .notes import thanks_buttons
+from ..core import care, db, dreams, points, undo, wilson
 
 DID = {"fed": "fed", "walk": "walked", "groom": "groomed"}
 LOGGED = {"fed": "Meal", "walk": "Walk", "groom": "Grooming"}
@@ -104,17 +103,17 @@ async def log_care(interaction: discord.Interaction, kind: str, *, together: boo
     each = " each" if len(people) > 1 else ""
     earned = f" +{amount} pts{each}" if amount else ""
     note = f"{emoji} {LOGGED[kind]} logged." + (earned or " No extra points this time.")
+    undo_view = {"view": ui.persistent(UndoCareButton(care_id))}
     if panel:
         await show_panel(interaction, note)
     elif again:
-        await interaction.response.edit_message(content=note, view=None)
+        await interaction.response.edit_message(content=note, **undo_view)
     else:
-        await say(interaction, note)
+        await say(interaction, note, **undo_view)
     bot.refresh_dashboard()
     if amount:  # an unpaid extra shows on the dashboard; /undo still takes it back
         who = " and ".join(escape_markdown(db.member_name(bot.conn, p)) for p in people)
-        await bot.post("home", f"{emoji} {who} {DID[kind]} Wilson.{earned}{cheer(kind, _seed(bot))}",
-                       view=ui.persistent(*([] if together else thanks_buttons(bot, user_id)), UndoCareButton(care_id)))
+        await feed.add(bot, f"{emoji} {who} {DID[kind]} Wilson ·{earned}", key=undo.key(bot.conn, f"care:{care_id}"), who=people, cheer=kind)
     for person in people:
         await announce(bot, person)
 
@@ -126,11 +125,11 @@ async def treat(interaction: discord.Interaction, *, panel: bool = False) -> Non
     bot.refresh_dashboard()
     note = f"🦴 Treat delivered. You have {points.balance(bot.conn, user_id)} points left."
     if panel:
-        await show_panel(interaction, note)
+        await show_panel(interaction, note, "zoomies")
     else:
-        await say(interaction, f"{note}\n{wilson.summary(bot.conn, bot.today())[0]}")
+        await say(interaction, note, file=ui.art("zoomies"))
     name = escape_markdown(db.member_name(bot.conn, user_id))
-    await bot.post("home", f"🦴 {name} gave Wilson a treat. {wilson.line('treat', _seed(bot))}", file=ui.art("zoomies"))
+    await feed.add(bot, f"🦴 {name} gave Wilson a treat", cheer="treat")
 
 
 async def pet(interaction: discord.Interaction) -> None:
@@ -179,8 +178,7 @@ class UndoCareButton(ui.GatedButton, template=r"hb:wilson:undo:(?P<id>\d+)"):
         bot: HomebaseBot = interaction.client
         what = care.undo(bot.conn, self.care_id, bot.now())
         name = escape_markdown(db.member_name(bot.conn, interaction.user.id))
-        await interaction.response.edit_message(content=f"↩️ {name} undid {what}.", view=None)
-        bot.refresh_dashboard()
+        await feed.undone(interaction, undo.key(bot.conn, f"care:{self.care_id}"), f"↩️ {name} undid {what}.")
 
 
 class AnotherMeal(ui.GatedView):

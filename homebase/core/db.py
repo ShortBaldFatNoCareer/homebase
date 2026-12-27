@@ -114,7 +114,16 @@ CREATE TABLE paybacks (
   created_at TEXT NOT NULL, undone INTEGER NOT NULL DEFAULT 0);
 """
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA]  # append new scripts; never edit a released one
+# one post holds what both did, so each can say thanks on it
+THANKS_SCHEMA = """
+CREATE TABLE thanks_new (message_id INTEGER NOT NULL, sender INTEGER NOT NULL, local_date TEXT NOT NULL, PRIMARY KEY (message_id, sender));
+INSERT INTO thanks_new SELECT * FROM thanks;
+DROP TABLE thanks;
+ALTER TABLE thanks_new RENAME TO thanks
+"""
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA,
+              THANKS_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

@@ -40,7 +40,7 @@ Audience: two people on phones. Every daily action must be one tap or one short 
 Backups: daily `sqlite3` online backup kept for 14 days.
 
 ## Decisions (settled by two adversarial reviews; these override anything above)
-1. **No pre-approval.** Points land at once and post to #home with an Undo button either person can press for 48 h. Undo is the only dispute mechanism.
+1. **No pre-approval.** Points land at once and show in #home. Either person can take a chore, meal, task or care for Wilson back for 48 h, from ↩️ Undo on the dashboard. Undo is the only dispute mechanism.
 2. **No winner, no ranking.** Recap shows the household total first, then each person against their own past weeks. If the household earns
    400+ in a Mon-Sun week, each member gets +25 (`bonus`). No negative points, no shaming words. Overdue items collapse to one calm line.
 3. **Caps.** Chores 1-50 pts, max 200 chore pts per person per day (completion still records, pays the remainder or 0). Recurring instances can be done
@@ -63,14 +63,14 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 12. **Nothing else stays in a room that is one living message.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
 13. **Dreams** are the household's: 20 activity points per person at home earns that night's dream, settled once after the 03:00 rollover, and an undo
     never takes one back. No points come from them. Places with the fewest finds come first, so the first ten are ten new postcards.
-14. **Thanks** carry no points and no ping. One per post, from the other person, never counted per person in public.
+14. **Thanks** carry no points and no ping. One per person and post, for the other person, never counted per person in public.
 15. **Left out on purpose**, after looking at similar apps: rooms with dirt meters (long setup, and a red bar is guilt), weekly winners, and anything
     that needs upkeep of its own.
 16. **The calendar has a room**, because a line on the dashboard was easy to miss. Its picture is drawn again only when something on it would look different.
     Editing is for the whole series, starting from the next occurrence, and changes only the boxes someone typed in. A reminder belongs to a time, so moving an event
     sends a new one and renaming it doesn't.
 17. **New rooms**: when an update brings a room, a house that is already set up gets it the next time the bot starts. A room someone deleted comes back only with `/setup`.
-18. **Pictures are for moments**: a level, a badge, a goal reached, the day's last chore, bedtime, the week in review, someone joining, a pet and a treat. Everyday posts stay
+18. **Pictures are for moments**: a level, a badge, a goal reached, the day's last chore, bedtime, the week in review, someone joining, a pet and a treat. Everyday lines stay
     text, so #home is quick to read. Only a few of the pictures move.
 19. **The guide has the top room.** Its words live in `cogs/guide.py`, and the message updates itself after a deploy. A change to what people tap goes in there too.
 20. **Each thing has one obvious room**, and the name says what you do there. Points are spent in the rewards room, so the dashboard has Undo where Store was.
@@ -80,3 +80,6 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 22. **Splitting bills**: whoever paid is owed the other's part. It's half each unless the bill says otherwise (`split_user` pays `split_pct` percent). What a payment leaves
     owed is kept on the payment, so a later change to the split doesn't touch it and undoing it takes it back. Paybacks only go against the total, up to what is owed.
     One total for all bills. It is never in the recap or pinged about, and a bill paid while one person lives here alone is owed to nobody.
+23. **#home has one running post** for small things (`feed.py`): a line each, under each other, so ten taps are one message and the talk stays in view. It starts again
+    each day, when somebody has written since, and when it is full. Whoever tapped gets a private answer with Undo and We did it together. An undone line is removed.
+    What needs someone, or is a moment with a picture, still gets its own post. `bot.post("home", text)` with nothing else joins the running post by itself.

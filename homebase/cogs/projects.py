@@ -3,10 +3,9 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from .. import charts, ui
+from .. import charts, feed, ui
 from ..bot import say
-from ..core import photos, projects
-from ..core.errors import UserError
+from ..core import db, photos, projects
 from .meals import share
 from .wilson import cheer
 
@@ -38,13 +37,14 @@ async def complete(interaction: discord.Interaction, task_id: int, rev: int) -> 
     done = projects.complete_task(bot.conn, task_id, rev, interaction.user.id, bot.now())
     bot.refresh_dashboard()
     if done["paid"]:
-        earned = f" +{done['paid']} points"
+        earned = f" · +{done['paid']} pts"
         if done["paid"] < done["points"]:
             earned += " (that reaches this week's project cap)"
     else:
         earned = " (this week's project points are maxed out, still counts)"
-    await share(interaction, f"✅ {esc(interaction.user.display_name)} finished {esc(done['title'])} "
-                             f"for {esc(done['project'])}.{earned}{cheer('project', task_id + rev)}")
+    text = f"🔨 {esc(db.member_name(bot.conn, interaction.user.id))} finished **{esc(done['title'])}** for {esc(done['project'])}{earned}"
+    await feed.add(bot, text, key=f"project:{task_id}", who=[interaction.user.id], cheer="project")
+    await say(interaction, text + cheer("project", task_id + rev))
     from .household import announce
     await announce(bot, interaction.user.id)
     return done
@@ -106,9 +106,7 @@ class Projects(commands.Cog):
     @app_commands.autocomplete(task=task_choices)
     async def done(self, interaction: discord.Interaction, task: str):
         row = projects.get_task(self.bot.conn, ui.picked_id(task))
-        if row["done_by"]:  # say so before the public defer, so only they see it
-            raise UserError("That task is already done.")
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=True, thinking=True)
         await complete(interaction, row["id"], row["rev"])
 
     @project.command(name="view", description="See a project and tick off tasks")
