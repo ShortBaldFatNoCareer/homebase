@@ -73,7 +73,7 @@ up to two a day each. He has a bandana for every season and holiday and changes 
 ## Privacy
 
 Weight entries are shown only to the person who logged them. They are still stored in the database file, so whoever runs the
-computer can read them, along with everything else. `/fit delete_weight` removes yours from the live database; daily backups drop off after 14 days.
+computer can read them, along with everything else. `/fit delete_weight` removes yours from the live database; daily backups drop off after 14 days. On Oracle, the copies kept off the server are replaced within a month.
 
 ## Backups
 
