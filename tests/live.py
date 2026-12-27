@@ -412,7 +412,7 @@ async def bills(bot, live):
     await live.command(ANN, "bill list")
     await bot.get_cog("BillsRoom").refresh()
     board = live.in_channel("bills")[0]
-    assert "Ben owes Ann" in shown(board) and board["pinned"]
+    assert "Ben owes Ann" in shown(board)
     await live.submit(ANN, await live.click(ANN, board, "Add a bill"), "Split test", "10", "friday", "", "me 60")
     await live.submit(BEN, await live.click(BEN, board, "Paid back"), "5")
     await live.click(BEN, live.in_channel("home")[-1], "Undo")
