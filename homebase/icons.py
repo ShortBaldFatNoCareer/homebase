@@ -22,7 +22,7 @@ STANDS_FOR = {
 }
 BARS = {f"bar_{place}_{state}" for place in ("start", "mid", "end") for state in ("on", "off")}
 _known: dict[str, discord.PartialEmoji] = {}
-_FIND = re.compile(f"`[^`]*`|[▰▱]{{2,}}|(?:{'|'.join(STANDS_FOR)})\ufe0f?")
+_FIND = re.compile(f"`[^`\\n]*`|[▰▱]{{2,}}|(?:{'|'.join(STANDS_FOR)})\ufe0f?")
 
 
 def _name(path: Path) -> str:
