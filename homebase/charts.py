@@ -365,3 +365,32 @@ def food_week(days: dict[date, dict[str, bool]]) -> BytesIO:
     ax.set(xlim=(-0.5, len(days) - 0.5), ylim=(len(names) - 0.5, -0.5))
     ax.spines["bottom"].set_visible(False)
     return _png(fig)
+
+
+def macro_week(days: dict[date, dict[str, int | None]], targets: dict[str, int]) -> BytesIO:
+    """days: day -> macro -> how much, or None when nothing with that number was written down. A target is a thin line, and passing it looks the same."""
+    title = "Calories and macros, last seven days"
+    if not any(value is not None for macros in days.values() for value in macros.values()):
+        return _empty(title, "No numbers written down yet")
+    names = list(next(iter(days.values())))
+    fig = Figure(figsize=(8, 6.4), dpi=160, facecolor=SURFACE, layout="constrained")
+    fig.suptitle(title, x=0.02, ha="left", color=INK, fontsize=18, fontweight="bold")
+    for index, (ax, name) in enumerate(zip(fig.subplots(2, 2).flat, names)):
+        values, target = [macros[name] or 0 for macros in days.values()], targets.get(name)
+        most = max(*values, target or 0, 1)
+        ax.set_facecolor(SURFACE)
+        ax.bar(range(len(values)), values, width=0.62, color=PALETTE[index])
+        for x, (value, macros) in enumerate(zip(values, days.values())):
+            if macros[name] is not None:
+                ax.text(x, value + most * 0.03, f"{value:,}", ha="center", color=INK, fontsize=11, bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1})
+        if target:
+            ax.axhline(target, color=MUTED, linewidth=1.2, linestyle="--", zorder=0)
+        ax.set_title(name.capitalize() + ("" if name == "calories" else ", g") + (f" (your target: {target:,})" if target else ""),
+                     loc="left", color=INK, fontsize=14)
+        ax.set_xticks(range(len(days)), [f"{day:%a}"[:2] for day in days])
+        ax.set(yticks=[], ylim=(0, most * 1.18), xlim=(-0.5, len(days) - 0.5))
+        ax.tick_params(colors=MUTED, labelsize=13, length=0, pad=4)
+        for side in ("top", "right", "left"):
+            ax.spines[side].set_visible(False)
+        ax.spines["bottom"].set_color(GRID)
+    return _png(fig)

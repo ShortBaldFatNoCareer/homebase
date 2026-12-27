@@ -130,11 +130,21 @@ def plan_embed(name: str, days: tuple[plans.Day, ...], weekdays: tuple[int, ...]
     return ui.embed(f"📝 {esc(name)}", ui.lines(rows, 4096))
 
 
+def plan_progress(bot, user_id: int) -> str:
+    """Their plan this week, or nothing without one."""
+    mine = plans.progress(bot.conn, user_id, bot.today())
+    if mine is None:
+        return ""
+    week, days, every = min(mine[0], mine[1]), *mine[1:]
+    return f"📝 Your plan this week: {week} of {days} days\n{ui.bar(week, days)}\n-# {every} workout{'' if every == 1 else 's'} from this plan so far."
+
+
 def plan_card(bot, user_id: int, content: str | None = None) -> dict:
     plan = plans.get(bot.conn, user_id)
     if plan is None:
         raise UserError(NO_PLAN)
-    return {"content": content, "embed": plan_embed(plan.name, plan.days, plan.weekdays), "view": PlanCard()}
+    shown = [content, plan_progress(bot, user_id)]
+    return {"content": "\n".join(filter(None, shown)), "embed": plan_embed(plan.name, plan.days, plan.weekdays), "view": PlanCard()}
 
 
 def starters(content: str) -> dict:
@@ -269,10 +279,18 @@ def _picture(conn, user_id: int, today: date, page: str) -> tuple:
         return charts.workout_minutes, {db.member_name(conn, user_id): fitness.weekly_minutes(conn, user_id, today)}
     if page == "food":
         return charts.food_week, food.week(conn, user_id, today)
+    if page == "macros":
+        return charts.macro_week, food.macro_week(conn, user_id, today), food.targets(conn, user_id)
     if page == "weight":
         return charts.weight_trend, fitness.weight_history(conn, user_id)
     unit, _, name = page.partition(":")
     return charts.exercise_trend, name, *plans.trend(conn, user_id, name, unit)
+
+
+def _progress_page(bot, user_id: int, page: str) -> dict:
+    said = [plan_progress(bot, user_id) if page == "minutes" else "", f"-# {PRIVACY}"]
+    return {"content": "\n".join(filter(None, said)),
+            "view": ProgressView(plans.exercises(bot.conn, user_id), page, prefs.get(bot.conn, user_id).numbers)}
 
 
 async def show_progress(interaction: discord.Interaction, page: str) -> None:
@@ -280,7 +298,7 @@ async def show_progress(interaction: discord.Interaction, page: str) -> None:
     bot, user_id = interaction.client, interaction.user.id
     await interaction.response.defer()
     picture = await bot.render(*_picture(bot.conn, user_id, bot.today(), page))
-    await interaction.edit_original_response(content=f"-# {PRIVACY}", attachments=[picture], view=ProgressView(plans.exercises(bot.conn, user_id), page))
+    await interaction.edit_original_response(attachments=[picture], **_progress_page(bot, user_id, page))
 
 
 async def _save_weight(interaction: discord.Interaction, pounds: str) -> None:
@@ -296,12 +314,14 @@ WEIGHT_FORM = Form("Log my weight", (Field("Pounds", "150.5", True, 6),), _save_
 
 
 class ProgressView(ui.GatedView):
-    def __init__(self, exercises: list[tuple[str, str]], page: str):
+    def __init__(self, exercises: list[tuple[str, str]], page: str, numbers: bool):
         super().__init__()
         self.pick.options = [discord.SelectOption(label=name, description=UNIT_NAMES[unit], value=f"{unit}:{name}", default=page == f"{unit}:{name}")
                              for name, unit in exercises]
         if not exercises:
             self.remove_item(self.pick)
+        if not numbers:
+            self.remove_item(self.macros)
         if page != "weight":
             self.remove_item(self.log)
 
@@ -316,6 +336,10 @@ class ProgressView(ui.GatedView):
     @discord.ui.button(label="Food", emoji="🍎")
     async def food(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         await show_progress(interaction, "food")
+
+    @discord.ui.button(label="Macros", emoji="🔢")
+    async def macros(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await show_progress(interaction, "macros")
 
     @discord.ui.button(label="Weight", emoji="⚖️")
     async def weight(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -338,7 +362,7 @@ class ProgressButton(ui.GatedButton, template=r"hb:fit:progress"):
         bot, user_id = interaction.client, interaction.user.id
         await interaction.response.defer(ephemeral=True, thinking=True)
         picture = await bot.render(*_picture(bot.conn, user_id, bot.today(), "minutes"))
-        await interaction.followup.send(f"-# {PRIVACY}", file=picture, view=ProgressView(plans.exercises(bot.conn, user_id), "minutes"), ephemeral=True)
+        await interaction.followup.send(file=picture, ephemeral=True, **_progress_page(bot, user_id, "minutes"))
 
 
 # ---- what I share
@@ -348,7 +372,8 @@ def share_card(bot, user_id: int) -> dict:
             "💪 **Plan**: " + ("you both see which day is up, never your exercises or weights." if mine.share_plan else
                                "only you see it. A planned workout is posted as Workout."),
             "🍎 **Food**: " + ("you both see what you had today and your water." if mine.share_food else "only you see it."),
-            "🔢 **Calories and protein**: " + ("on. Only you ever see them." if mine.numbers else "off, so I don't ask. Any you added before are kept, but hidden."),
+            "🔢 **Calories and macros** (protein, carbs and fat): " + ("on. I look them up for you, and only you ever see them." if mine.numbers else
+                                                                      "off, so I don't ask. Any you added before are kept, but hidden."),
             "-# Whoever runs the bot's computer can read its database file, and all of this is in it."]
     return {"content": "\n".join(rows), "view": ShareView(mine)}
 
@@ -359,7 +384,7 @@ class ShareView(ui.GatedView):
         self.mine = mine
         self.plan.label = "Keep my plan private" if mine.share_plan else "Share my plan"
         self.food.label = "Keep my food private" if mine.share_food else "Share my food"
-        self.numbers.label = f"Turn {'off' if mine.numbers else 'on'} calories and protein"
+        self.numbers.label = f"Turn {'off' if mine.numbers else 'on'} calories and macros"
 
     async def _set(self, interaction: discord.Interaction, **changes: bool) -> None:
         bot, user_id = interaction.client, interaction.user.id
@@ -410,7 +435,7 @@ class ShareButton(ui.GatedButton, template=r"hb:fit:share"):
 
 # ---- the room
 def _person(conn, user_id: int, today: date) -> list[str]:
-    """What someone shares about today. Never an exercise, a weight, calories or protein."""
+    """What someone shares about today. Never an exercise, a weight, calories or macros."""
     out, plan = [], plans.shared_today(conn, user_id, today)
     if plan and plan.done:
         out.append(f"✅ {esc(plan.done)} is done for today")

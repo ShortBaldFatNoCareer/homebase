@@ -8,7 +8,7 @@ from . import db
 class Prefs:
     share_plan: bool = True
     share_food: bool | None = None  # None means they haven't been asked yet, and is treated as private
-    numbers: bool = False  # calories and protein
+    numbers: bool = False  # calories, protein, carbs and fat
 
 
 def get(conn, user_id: int) -> Prefs:

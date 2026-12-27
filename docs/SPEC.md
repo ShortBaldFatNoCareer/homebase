@@ -97,8 +97,11 @@ Backups: daily `sqlite3` online backup kept for 14 days.
     - A planned workout is logged by the same rules as any other, so it pays the same and has the same caps (3).
     - Both people see the name of the day, unless its owner keeps the plan private: then it is stored as "Workout", so that no post, undo or recap can name it.
       Turning that on renames the ones already logged too. Nothing shows as planned while someone is away.
-      Exercises, the weights lifted, personal bests, calories and protein are self-only like body weight (4).
-    - Food earns nothing and has no targets, totals, streaks or reminders, so that it never turns into a score. It is private until its owner shares it,
+      Exercises, the weights lifted, personal bests, calories, macros and targets are self-only like body weight (4).
+    - Food earns nothing and has no streaks, reminders or opinions, so that it never turns into a score. It is private until its owner shares it,
       which is asked once. Then the room shows what they had that day and their water. It is never posted, pinged about, or in the digest, tuck-in or recap.
-    - Calories and protein are off until someone turns them on for themselves, and aren't asked for while they're off. Earlier ones stay, hidden, until the food log is deleted.
+    - Calories, protein, carbs and fat are off until someone turns them on for themselves, and aren't asked for while they're off. Earlier ones stay, hidden, until the food log is deleted.
+      With them on, a food is looked up by name in a list that ships with the bot (`core/lookup.py`, from the USDA's free FNDDS), or typed from a label. Nothing is sent anywhere.
+      A day adds up only what has a number and says so when something hasn't. A daily target is set by its owner or not at all, calories never below 1,200, and passing one looks like reaching it.
+    - Progress on a plan counts days done from it this week, next to the days it has. It pays nothing extra, and a personal best is a private cheer, so nobody trains for points.
     - The plans to start from are gentle and general, and a new plan always comes with a line that says they aren't medical advice.

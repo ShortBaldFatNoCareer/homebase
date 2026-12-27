@@ -1,9 +1,11 @@
 import warnings
 from datetime import date, timedelta
+from functools import partial
 
 import pytest
 
 from homebase import charts
+from homebase.core import food
 
 DAY = date(2027, 1, 11)
 LONG = "Alexandria Montgomery-Vandersloot with a $5 and $10 name 🌱" * 3
@@ -29,6 +31,9 @@ def is_png(buffer):
     (charts.food_week, {}),
     (charts.food_week, {DAY + timedelta(i): {"Fruit": False} for i in range(7)}),
     (charts.food_week, {DAY + timedelta(i): {"Fruit": True, LONG: i == 2} for i in range(7)}),
+    (partial(charts.macro_week, targets={}), {}),
+    (partial(charts.macro_week, targets={"fat": 60}), {DAY + timedelta(i): dict.fromkeys(food.MOST) for i in range(7)}),
+    (partial(charts.macro_week, targets={"calories": 5000, "fat": 1}), {DAY + timedelta(i): dict.fromkeys(food.MOST, 200000 * (i % 2)) for i in range(7)}),
     (charts.project_progress, []),
     (charts.project_progress, [(LONG, 0, 0)] * 25),
     (charts.earnings_mix, {}),

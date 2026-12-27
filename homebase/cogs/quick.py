@@ -340,7 +340,7 @@ TOPICS = {
                  "• Done something else? **🏃 Something else** is on the same card.\n"
                  "• Tap **🍎 Food** to write down what you had. It earns nothing and nobody keeps score.\n"
                  "• **📈 Progress** has your graphs and your weight. Only you see them.\n"
-                 "• **👀 What I share** decides what your partner sees. Weights you lift, calories and protein are never shown.\n"
+                 "• **👀 What I share** decides what your partner sees. Weights you lift, calories and macros are never shown. It also turns macros on.\n"
                  "• Pick your weekly goal with `/fit target`."),
     "calendar": ("📅", "Calendar",
                  "• {calendar} shows the month and what's coming up, for both of you.\n"

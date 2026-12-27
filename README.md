@@ -50,8 +50,8 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout** in #✅・today or #💪・workouts-and-food, or `/fit log`. Pick or write a plan with **📝 My plan**, and it shows what's next |
-| Food and water | **🍎 Food** in #💪・workouts-and-food |
-| Your graphs | **📈 Progress** in #💪・workouts-and-food: workouts, one exercise over time, food and weight |
+| Food and water | **🍎 Food** in #💪・workouts-and-food. For calories, protein, carbs and fat, turn them on under **👀 What I share**: Wilson looks a food up by name, or you type the label |
+| Your graphs | **📈 Progress** in #💪・workouts-and-food: workouts, your plan, one exercise over time, food, macros and weight |
 | Bills | **✅ Paid** in #🧾・bills: how much, and who paid. **💸 Paid back** settles what one owes the other. Or `/bill add`, `/bill paid`, `/bill payback`, `/bill chart` |
 | Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
 | Google Calendar | [connect one](#connect-google-calendar) and plans go both ways |
@@ -78,8 +78,9 @@ up to two a day each. He has a bandana for every season and holiday and changes 
 
 ## Privacy
 
-Your weight, your exercises and what you lifted, and calories and protein are shown only to you. Your food is private unless you share it, and you can
-keep your workout plan private too: both are under **👀 What I share**, which can also delete your food log. All of it is still stored in the database file, so whoever runs the
+Your weight, your exercises and what you lifted, and your calories, macros and targets are shown only to you. Your food is private unless you share it, and you can
+keep your workout plan private too: both are under **👀 What I share**, which can also delete your food log. Looking up a food happens inside the bot, in a list
+from the U.S. Department of Agriculture's [FoodData Central](https://fdc.nal.usda.gov/), so nobody else learns what you eat. All of it is still stored in the database file, so whoever runs the
 computer can read them, along with everything else. `/fit delete_weight` removes your weight from the live database; daily backups drop off after 14 days.
 
 ## Backups

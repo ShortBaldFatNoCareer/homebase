@@ -151,8 +151,14 @@ CREATE TABLE water (user_id INTEGER NOT NULL, local_date TEXT NOT NULL, glasses 
 CREATE TABLE fitness_prefs (user_id INTEGER PRIMARY KEY, share_plan INTEGER NOT NULL DEFAULT 1, share_food INTEGER, numbers INTEGER NOT NULL DEFAULT 0);
 """
 
+MACROS_SCHEMA = """
+ALTER TABLE foods ADD COLUMN carbs INTEGER;
+ALTER TABLE foods ADD COLUMN fat INTEGER;
+CREATE TABLE food_targets (user_id INTEGER PRIMARY KEY, calories INTEGER, protein INTEGER, carbs INTEGER, fat INTEGER);
+"""
+
 MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA,
-              THANKS_SCHEMA, GOOGLE_SCHEMA, PLANS_SCHEMA]  # append new scripts; never edit a released one
+              THANKS_SCHEMA, GOOGLE_SCHEMA, PLANS_SCHEMA, MACROS_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:
