@@ -62,7 +62,7 @@ class Surprise(ui.GatedView):
         today = self.bot.today()
         old = meals.find(self.bot.conn, today, "dinner")
         recipe = self.recipes[self.index]
-        meals.plan(self.bot.conn, today, "dinner", "", recipe["id"])
+        meals.plan(self.bot.conn, today, "dinner", "", recipe["id"], old["cook"] if old else None)
         self.bot.refresh_dashboard()
         self.stop()
         was = f" (instead of {esc(old['title'])})" if old and old["title"] != recipe["name"] else ""

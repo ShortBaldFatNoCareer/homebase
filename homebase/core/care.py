@@ -74,14 +74,10 @@ def day_lines(conn, day: date) -> list[str]:
         for row in rows:
             if row["kind"] == kind:
                 times.setdefault(row["at"], []).append(db.member_name(conn, row["user_id"]))
-        if times:  # the latest three keep the line short enough for the dashboard
+        if times:  # one line per kind, latest three, so nothing gets cut off the dashboard
             shown = list(times.items())[-3:]
             parts.append(f"{emoji} {word} " + ", ".join(f"{clock_time(at)} ({' and '.join(who)})" for at, who in shown))
-    return [" · ".join(parts) or "Not logged yet today"]
-
-
-def care_summary(conn, now: datetime) -> list[str]:
-    return day_lines(conn, clock.household_day(now))
+    return parts or ["Not logged yet today"]
 
 
 def dinner_unlogged(conn, day: date) -> bool:

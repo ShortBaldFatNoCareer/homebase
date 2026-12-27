@@ -9,13 +9,13 @@ from .conftest import ANN, BEN
 
 
 def test_summary_shows_who_and_when_and_stays_neutral(conn, now):
-    assert care.care_summary(conn, now) == ["Not logged yet today"]
+    assert care.day_lines(conn, now.date()) == ["Not logged yet today"]
     morning = now.replace(hour=7, minute=10)
     care.log(conn, "fed", ANN, morning)
     care.log(conn, "walk", ANN, morning.replace(hour=8), together=True)
     care.log(conn, "fed", BEN, morning.replace(hour=17, minute=40))
-    assert care.care_summary(conn, now.replace(hour=20)) == [
-        "🍽️ Fed 7:10 AM (Ann), 5:40 PM (Ben) · 🦮 Walked 8:10 AM (Ann and Ben)"]
+    assert care.day_lines(conn, now.date()) == [
+        "🍽️ Fed 7:10 AM (Ann), 5:40 PM (Ben)", "🦮 Walked 8:10 AM (Ann and Ben)"]
     assert wilson.summary(conn, now.date())[1].startswith("🍽️ Fed")
 
 
@@ -41,7 +41,7 @@ def test_walking_together_pays_both_and_undo_takes_both_back(conn, now):
     assert points.streak(conn, BEN, now.date()) == 1
     assert care.undo(conn, care_id, now) == "Wilson's walk"
     assert points.balance(conn, ANN) == points.balance(conn, BEN) == 0
-    assert care.care_summary(conn, now) == ["Not logged yet today"]
+    assert care.day_lines(conn, now.date()) == ["Not logged yet today"]
     with pytest.raises(UserError):
         care.undo(conn, care_id, now)
     # the undone walk gives its paid slot back

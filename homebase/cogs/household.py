@@ -87,15 +87,19 @@ async def sync_channels(bot: HomebaseBot, guild: discord.Guild, *, create: bool)
 
 
 async def welcome(bot: HomebaseBot, channel: discord.TextChannel) -> None:
-    """Post and pin the one how-it-works message. Never raises."""
-    if db.get_setting(bot.conn, "welcome:message"):
-        return
+    """Post and pin the one how-it-works message, again if it was deleted. Never raises."""
     text = ("**Welcome home!** 🐾\n"
             "Tap **➕ Add** to put in a chore, dinner, shopping, an event, a bill or a project task.\n"
             f"Tick things off in {bot.where('dashboard')} to earn points.\n"
             "The more you two get done, the livelier Wilson gets. **❓ Help** shows the rest.")
     picture = discord.File(wilson.picture("happy", wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
     try:
+        if old := db.get_setting(bot.conn, "welcome:message"):
+            try:
+                await channel.fetch_message(int(old))
+                return
+            except discord.NotFound:
+                pass
         message = await channel.send(text, file=picture, view=ui.persistent(AddButton(), HelpButton()))
         db.set_setting(bot.conn, "welcome:message", message.id)
         await message.pin()
