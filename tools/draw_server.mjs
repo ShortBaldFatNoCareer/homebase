@@ -1,10 +1,10 @@
 // Redraws the room headers and the server's own pictures. Run: npm i sharp opentype.js wawoff2 @fontsource/fredoka && node tools/draw_server.mjs
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
-import {arm,ball,behind,cheer,cheerPaws,fist,flower,glasses,head,heart,hug,loaf,neck,palm,path,pf,print,sitting,wearHat} from './wilson.mjs';
+import {arm,ball,behind,cheer,cheerPaws,fist,flower,glasses,head,heart,hug,loaf,neck,palm,path,pf,print,sitting,run,wearHat} from './wilson.mjs';
 import {apple,at,box,cut,dots,fade,glow,many,oval,plant,sofa,spark,thing,tree} from './props.mjs';
 import {label} from './lettering.mjs';
 const folder=name=>{const out=new URL(`../homebase/assets/${name}/`, import.meta.url).pathname;fs.mkdirSync(out,{recursive:true});return out;};
-const rooms=folder('rooms'),server=folder('server');
+const rooms=folder('rooms'),plans=folder('plans'),server=folder('server');
 const save=(w,h,t,file,size=w)=>sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}">${t}</svg>`)).resize(size).png({palette:true,colours:200,dither:.7,effort:10}).toFile(file);
 const sheet=(w,h,a,b)=>fade(a,b,f=>box(0,0,w,h,f,'none',0),'x2="1" y2="1"');
 const prints=(w,h,c,o=.12)=>`<g opacity="${o}">${many(Math.ceil(w/150)*Math.ceil(h/130),i=>{const n=Math.ceil(w/150),r=Math.floor(i/n);return at(i%n*150+(r%2)*75+30,r*130+50,1.5,print(0,0,1).replaceAll('#fff',c),(i*47)%50-25);})}</g>`;
@@ -19,6 +19,15 @@ const ROOMS={ // file: [title, line under it, from, to, dark, picture]
  groceries:['Groceries','Tap things off as you shop','#cdeb9a','#8fcf80','#2f5a2c',()=>behind(930,-20,.62,'stars',o,246,path('M700,236 L738,254 L776,236 L814,254 L852,236 L890,254 L930,236 L968,254 L1006,236 L1044,254 L1082,236 L1120,254 L1158,236 L1136,420 H722Z','#d9a96f','#96653a',7)+print(930,322,2.8))],
  photos:['Photos','Our favorite moments','#b9cdfb','#9aa0f0','#2f3a80',()=>at(930-400*.56,-8,.56,sitting('wink',o,-10,hug(thing('camera',400,536,1.45))))+[[715,110,-8,'#ffd0dd',heart('#ef6f8e')(0,-8,1.6)],[1130,120,9,'#c8f0dc',pf('M-44,34 V10 L-14,-20 L10,6 L24,-6 L44,16 V34Z','#5fae78')]].map(([x,y,r,c,t])=>at(x,y,1,box(-56,-62,112,130,'#fff','#8f9fd8',4)+box(-44,-50,88,84,c,'none',2)+t,r)).join('')],
  fitness:['Fitness','Workouts and food, your way','#ffc9a0','#ff9270','#7a2f22',()=>oval(930,388,250,30,'#e5604f')+oval(930,382,224,20,'#ff9f8a')+at(930-400*.56,-14,.56,sitting('joy',o,-10,{legs:[344],mid:arm(1,[606,486],[656,352]),front:wearHat('sweatband')+at(658,322,.95,thing('dumbbell',0,0,1,24))+fist(658,326,4)}))+oval(738,352,72,14,'#c25340')+at(704,302,.78,thing('fruit'))+at(772,300,1,apple(0,0,1.9,'#8fd07a','#4f9a4a'))+apple(738,288,1.8,'#ffb13d','#c9781a')+path('M660,318 H816 Q806,372 768,374 H708 Q670,372 660,318Z','#fff','#a9b6cc',6)],
+};
+const mat=(x,c,l)=>path(`M${x-250},366 H${x+210} L${x+250},392 H${x-210}Z`,c,l,5);
+const band=wearHat('sweatband');
+const PLANS={ // the starter workouts, drawn like the rooms
+ home:['Home basics','No equipment needed','#b7ecd0','#7fcfa8','#1f5a45',()=>mat(930,'#9c86f0','#6a55c4')+at(930-400*.55,-6,.55,sitting('joy',o,-10,{legs:[],mid:cheer,front:band+cheerPaws}))],
+ dumbbells:['Dumbbells','A short session at home','#d9c6ff','#ab8cf2','#452f86',()=>mat(930,'#ffb04d','#c07a1f')+at(930-400*.55,-6,.55,sitting('proud',o,-10,{legs:[],mid:cheer,front:band+[-1,1].map(d=>at(400+d*258,322,.95,thing('dumbbell',0,0,1,24))+fist(400+d*258,326,d*4)).join('')}))],
+ gym:['Gym','A full body day','#b9cdfb','#9aa0f0','#2f3a80',()=>oval(930,384,210,16,'#7d84d8')+at(930-400*.55,-6,.55,sitting('stars',o,-10,{legs:[],mid:cheer+box(20,318,760,16,'#8d949e','#4f5663',6),front:band+[-1,1].map(d=>box(400+d*318-15,250,30,152,'#e5564f','#a5322f',9,6)+box(400+d*352-11,276,22,100,'#ff8f7f','#a5322f',8,6)+fist(400+d*250,326,d*4)).join('')}))],
+ stretch:['Walk and stretch','Easy does it','#a9e3d6','#6fc3c0','#1f5a5c',()=>mat(930,'#ff9fb8','#c25a78')+at(930-400*.56,-14,.56,loaf('cosy',o))+heart('#ef5f86')(1130,120,1.4)+heart('#ef5f86')(1172,170,.9)],
+ jog:['Walk to jog','A little further each week','#ffe6a0','#f5c65f','#6d4a12',()=>oval(940,384,250,18,'#d9a53f')+at(940-430*.56,-2,.56,run('joy',o,{gait:14})+at(-96,0,1,band))],
 };
 const header=([title,line,a,b,ink,draw])=>sheet(1200,400,a,b)+prints(660,400,'#fff',.2)+draw()+label(title,60,212,title.length>12?88:98,'#fff',{edge:ink,sw:18})+label(line,64,282,39,ink);
 // the house at dusk, wide enough to crop
@@ -35,7 +44,7 @@ const HOME=sheet(1024,1024,'#bdf0ee','#4fb7cf')+pf('M0,860 Q512,760 1024,860 V10
  +behind(512,258,1.2,'joy',o,822,box(176,850,672,200,'#e5564f','#a5322f',0,14)+box(206,812,612,58,'#f4e6c8','#8a5a38',22,14)+many(3,i=>print(352+i*160,934,2.8)));
 const LOGO=sheet(1024,1024,'#a893f5','#5f3bb0')+cut(at(512-400*2.02,-16,2.02,neck(o)+head('happy',o)),26);
 await Promise.all([
- ...Object.entries(ROOMS).map(([k,r])=>save(1200,400,header(r),`${rooms}${k}.png`)),
+ ...[[rooms,ROOMS],[plans,PLANS]].flatMap(([where,all])=>Object.entries(all).map(([k,r])=>save(1200,400,header(r),`${where}${k}.png`))),
  save(1024,1024,HOME,`${server}icon.png`,512),
  save(1024,1024,LOGO,`${server}bot_logo.png`,512),
  save(960,540,HILL(960,540)+at(110,410,1.5,tree('#5fae78','#37745a'))+bigHouse(300,400,1.15)+flowers(960,540)+at(640-400*.76,2,.76,sitting('joy',o,-10,{legs:[344],mid:arm(1,[606,486],[656,352]),front:palm(660,332,14)})),`${server}banner.png`),
