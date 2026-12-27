@@ -243,7 +243,7 @@ def unpay(conn, instance_id: int, now: datetime) -> str:
         paid_at = db.get_setting(conn, f"bill_paid_at:{instance_id}")
         if not paid_at or now - datetime.fromisoformat(paid_at) > UNPAY_WINDOW:
             raise UserError("Payments can only be undone for 48 hours.")
-        conn.execute("DELETE FROM bill_instances WHERE bill_id=? AND status='open' AND due>?", (row["bill_id"], row["due"]))
+        conn.execute("DELETE FROM bill_instances WHERE bill_id=? AND status='open'", (row["bill_id"],))  # this one takes its place
         conn.execute("""UPDATE bill_instances SET status=?, paid_cents=NULL, paid_by=NULL, paid_on=NULL, owed_by=NULL, owed_cents=0, rev=rev+1
                         WHERE id=? AND status='paid'""", ("open" if row["active"] else "skipped", instance_id))
     return row["name"]

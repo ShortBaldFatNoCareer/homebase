@@ -31,10 +31,11 @@ def change_form(bot, bill_id: int) -> QuickModal:
     async def save(interaction: discord.Interaction, *typed: str) -> None:
         name, amount, when, often, split = typed_over(typed, filled)
         start = ui.parse_day(when, bot.today()) if when is not None else None
-        if start and often is None:
-            often = typed[3]  # "every month" moves along with the day
+        rule = recur.parse(often or "monthly", start or due) if often is not None else None
+        if start and rule is None:
+            rule = recur.moved(bills.get(bot.conn, bill_id)["rule"], start)
         bills.edit(bot.conn, bill_id, bot.today(), name=name, cents=None if amount is None else bills.parse_money(amount),
-                   rule=None if often is None else recur.parse(often or "monthly", start or due), start=start,
+                   rule=rule, start=start,
                    split=None if split is None else parse_split(bot, split, interaction.user.id))
         bot.refresh_dashboard()
         new = bills.get(bot.conn, bill_id)

@@ -129,6 +129,16 @@ def describe(rule: str) -> str:
     return {"once": "one time", "daily": "every day"}[kind]
 
 
+def moved(rule: str, day: date) -> str:
+    """The same rhythm hung on another day: monthly on the 15th becomes monthly on the 20th. Several weekdays stay as they are."""
+    kind, _, arg = rule.partition(":")
+    if kind == "monthly":
+        return f"monthly:{day.day}"
+    if kind == "yearly":
+        return f"yearly:{day.month:02d}-{day.day:02d}"
+    return f"weekly:{DAYS[day.weekday()]}" if kind == "weekly" and "," not in arg else rule
+
+
 def words(rule: str, day: date) -> str:
     """The rule as a person would put it, given a day it falls on. `parse` reads it back as the same schedule."""
     plain = ("once", "every day", "every week", "every 2 weeks", "every month", "every year", describe(rule))
