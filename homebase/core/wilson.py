@@ -12,8 +12,10 @@ MOODS = (("sleepy", "Napping", 0), ("content", "Content", 20), ("happy", "Happy"
 TREAT_COST = 5
 TREATS_PER_DAY = 2
 TREAT_BOOST = 15
+OWN = "bandana"  # his real one, so he starts with it on
 OUTFITS = {
-    "bandana": ("Red bandana", 80),
+    "bandana": ("Spiderweb bandana", 0),
+    "halloween": ("Halloween bandana", 80),
     "bowtie": ("Bow tie", 120),
     "sweater": ("Cosy sweater", 200),
     "party": ("Party hat", 250),
@@ -85,7 +87,7 @@ LINES = {
         "Wilson sits so neatly that he practically sparkles.",
         "Wilson crunches happily and checks the floor for crumbs.",
         "Wilson offers a paw, a little early, and gets the treat anyway.",
-        "Wilson's tail becomes a small white blur.",
+        "Wilson's tail becomes a small feathery blur.",
     ),
     "pet": (
         "Wilson leans his whole tiny weight into your hand.",
@@ -93,10 +95,10 @@ LINES = {
         "Wilson closes his eyes and lifts his chin for more.",
         "Wilson's tail thumps softly against the couch.",
         "Wilson rests one paw on your wrist, so you stay a while.",
-        "Wilson sighs happily and melts into a small white puddle.",
+        "Wilson sighs happily and melts into a small black and white puddle.",
     ),
     "sleepy": (
-        "Wilson is curled into a neat white donut.",
+        "Wilson is curled into a neat black and white donut, tail over his nose.",
         "Wilson snoozes with one paw twitching. A fine dream.",
         "Wilson has found the warmest spot and is putting it to good use.",
         "Wilson opens one eye, wags once and drifts off again.",
@@ -121,7 +123,7 @@ LINES = {
     ),
     "zoomies": (
         "Wilson is doing laps around the couch at remarkable speed.",
-        "Wilson is a fluffy white comet crossing the living room.",
+        "Wilson is a fluffy black and white comet crossing the living room.",
         "Wilson skids round the corner, ears streaming, and goes again.",
         "Wilson has launched into a spin, then another, then another.",
         "Wilson pounces on a toy, flings it and chases it down.",
@@ -177,7 +179,7 @@ def give_treat(conn, user_id: int, now: datetime) -> int:
 
 
 def owned(conn) -> list[str]:
-    have = {row[0] for row in conn.execute("SELECT code FROM wilson_items")}
+    have = {OWN} | {row[0] for row in conn.execute("SELECT code FROM wilson_items")}
     return [code for code in OUTFITS if code in have]
 
 
@@ -209,7 +211,7 @@ def wear(conn, code: str | None) -> None:
 
 
 def wearing(conn) -> str | None:
-    return db.get_setting(conn, "wilson:wearing") or None
+    return db.get_setting(conn, "wilson:wearing", OWN) or None
 
 
 def picture(mood_key: str, outfit: str | None) -> Path:

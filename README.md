@@ -1,6 +1,6 @@
 # Homebase
 
-<img src="homebase/assets/wilson/happy_bandana.png" width="280" alt="Wilson, a small white Maltese in a red bandana">
+<img src="homebase/assets/wilson/happy_bandana.png" width="280" alt="Wilson, a small black and white dog in a purple spiderweb bandana">
 
 A private Discord bot that runs a two-person household. Chores, meals, groceries, workouts, bills, calendar, projects and photos
 in one server, with points, levels, streaks, a reward store and graphs. Wilson the Maltese lives on the dashboard and gets happier as you get things done.
@@ -65,7 +65,7 @@ Schedules are `once`, `daily`, `every:3`, `weekly:mon,thu`, `monthly:15` or `yea
 ## Wilson
 
 His mood follows what the household earned over the last three days: Napping, Content, Happy, then Zoomies. A treat costs 5 points and gives him a boost,
-up to two a day each. Outfits cost 80 to 600 points and belong to both of you. He is never sad, hungry or disappointed. On a slow day he naps.
+up to two a day each. He starts with his own spiderweb bandana. Other outfits cost 80 to 600 points and belong to both of you. He is never sad, hungry or disappointed. On a slow day he naps.
 
 ## Privacy
 

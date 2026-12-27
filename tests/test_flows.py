@@ -644,7 +644,7 @@ def test_wilson_shop_and_dashboard_refresh(run):
         await fake.click(ANN, dashboard, "Grocery list")
         shop = await fake.command(ANN, "wilson shop")
         assert shop.ephemeral
-        await fake.click(ANN, shop.messages[-1], 3, values=["bandana"])
+        await fake.click(ANN, shop.messages[-1], 3, values=["halloween"])
         await fake.click(ANN, shop.messages[-1], "Buy")
         assert "bandana" in fake.in_channel("home")[-1]["content"]
         del fake.messages[int(dashboard["id"])]
