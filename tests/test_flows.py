@@ -155,8 +155,9 @@ class FakeDiscord:
     def __init__(self, bot):
         self.bot = bot
         self.ids = itertools.count(10_000)
-        self.channels, self.messages, self.replies, self.events = {}, {}, {}, []
-        self.fail_posts = False
+        self.channels, self.messages, self.replies = {}, {}, {}
+        self.events = {}  # Discord's own scheduled events
+        self.fail_posts, self.refuse_events = False, ()  # the methods Discord turns down for its events
 
     # ---- storage
     def store(self, channel_id, body, files, author=APP, flags=0):
@@ -211,10 +212,12 @@ class FakeDiscord:
                 raise self.error(discord.NotFound, 404)
             return member(uid)
         if (method, path) == ("POST", "/guilds/{guild_id}/channels"):
+            await asyncio.sleep(0.001)  # time enough for someone else to have the same idea
             for o in body.get("permission_overwrites", []):
                 assert not (int(o["allow"]) | int(o["deny"])) & ~INVITE, "overwrite beyond the bot's permissions"
             cid = next(self.ids)
-            data = {"id": str(cid), "guild_id": str(GUILD), "name": body["name"], "type": body["type"], "position": 0,
+            data = {"id": str(cid), "guild_id": str(GUILD), "name": body["name"], "type": body["type"], "topic": body.get("topic"),
+                    "position": 1 + max((c["position"] for c in self.channels.values()), default=0),  # at the bottom
                     "parent_id": body.get("parent_id"), "permission_overwrites": body.get("permission_overwrites", [])}
             self.channels[cid] = data
             self.bot._connection.parse_channel_create(data)
@@ -244,9 +247,22 @@ class FakeDiscord:
             self.messages[int(url[-1])]["pinned"] = True
             self.store(url[2], {}, [])["type"] = 6  # Discord's own notice about the pin
             return None
-        if path == "/guilds/{guild_id}/scheduled-events":
-            eid = next(self.ids)
-            self.events.append(body)
+        if (method, path) == ("PATCH", "/guilds/{guild_id}/channels"):
+            for place in body:
+                self.channels[int(place["id"])]["position"] = place["position"]
+            return None
+        if "/scheduled-events" in path:
+            await asyncio.sleep(0)
+            if method in self.refuse_events:
+                raise self.error(discord.Forbidden, 403)
+            eid = next(self.ids) if method == "POST" else int(url[4].split("?")[0])
+            if method == "POST":
+                assert 1 <= len(body["name"]) <= 100 and 1 <= len(body["entity_metadata"]["location"]) <= 100
+                assert self.clock[0] < datetime.fromisoformat(body["scheduled_start_time"]) < datetime.fromisoformat(body["scheduled_end_time"])
+                self.events[eid] = body
+            elif eid not in self.events:
+                raise self.error(discord.NotFound, 404)
+            body = self.events.pop(eid) if method == "DELETE" else self.events[eid]
             return {"id": str(eid), "guild_id": str(GUILD), "name": body["name"], "scheduled_start_time": STAMP,
                     "privacy_level": 2, "status": 1, "entity_type": 3, "entity_metadata": body["entity_metadata"]}
         raise AssertionError(f"unexpected request {method} {path}")
@@ -456,20 +472,20 @@ async def household(fake):
 def test_setup_join_and_the_starter_button(run):
     async def scenario(bot, fake):
         setup = await fake.command(ANN, "setup")
-        assert setup.ephemeral and len(fake.channels) == 5
+        assert setup.ephemeral and len(fake.channels) == 6
         early = await fake.click(ANN, setup.messages[-1], "starter")
         assert "Join the house first" in early.text and early.ephemeral
         await fake.command(ANN, "join")
         added = await fake.command(ANN, "join", partner=BEN)
         assert "Welcome home, Ben" in added.text
-        for name in ("category", "dashboard", "home", "groceries", "photos"):
+        for name in ("category", "dashboard", "calendar", "home", "groceries", "photos"):
             channel = fake.channels[int(db.get_setting(bot.conn, f"channel:{name}"))]
             allowed = {int(o["id"]) for o in channel["permission_overwrites"] if int(o["allow"]) & 1024}
             assert allowed == {APP, ANN, BEN}, name
         done = await fake.click(ANN, setup.messages[-1], "starter")
         assert "are in" in done.text
         again = await fake.command(BEN, "setup", manage=True)
-        assert "ready" in again.text and len(fake.channels) == 5
+        assert "ready" in again.text and len(fake.channels) == 6
 
     run(scenario)
 
@@ -762,6 +778,12 @@ def test_dashboard_shows_the_day_and_a_button_for_each_thing(run):
         assert "Wednesday, January 13" in text and "Wilson is napping" in text and "No chores on the list today." in text
         assert labels(board) == ["Plan dinner", "Wilson", "Add", "Workout", "Store", "☰ More"]
         assert "0 of 400" in text and "waiting from before" not in text
+        room = f"<#{db.get_setting(conn, 'channel:calendar')}>"
+        assert f"📅 Nothing planned. Add something in {room}" in text
+        events.add(conn, "Dentist", today + timedelta(days=2), today)
+        assert f"📅 Nothing today or tomorrow. More in {room}" in shown(await redraw(bot, fake))
+        events.add(conn, "Vet", today, today)
+        assert f"📅 All day Vet\n📅 More in {room}" in shown(await redraw(bot, fake))
 
         chores.add(conn, "Dishes", 10, "daily", today)
         chores.add(conn, "Trash", 5, "weekly:mon", today - timedelta(days=2), "person", BEN)
@@ -1113,7 +1135,7 @@ def test_setup_and_add_menu_need_no_commands(run):
         for button, values, words in (
                 ("Chore", ("Feed the plants", "mondays and thursdays", "", "take turns"), "every Mon, Thu"),
                 ("Dinner", ("Tacos", "", "me"), "Tacos (Ben cooking)"),
-                ("Event", ("Vet", "friday", "3pm", "every week"), "every Fri"),
+                ("Event", ("Vet", "friday", "3pm", "Main St", "every week"), "every Fri, 3:00 PM Vet · Main St"),
                 ("Bill", ("Water", "$40", "1/20", ""), "monthly on day 20"),
                 ("Project task", ("Garden", "Dig", ""), "New task for Garden")):
             reply = await add(button, *values)
@@ -1527,5 +1549,415 @@ def test_pick_for_me_offers_one_chore_and_pays_like_any_other(run):
         await fake.click(ANN, last, "Did it")
         assert points.balance(bot.conn, ANN) == 30
         assert "nothing left to pick" in (await fake.click(ANN, start, "Pick for me")).text
+
+    run(scenario)
+
+
+# ---- the calendar room
+
+async def calendar(bot, fake):
+    """The calendar after a refresh. Unpacking fails if anything else is left in its room."""
+    await bot.get_cog("Calendar").refresh()
+    message, = fake.in_channel("calendar")
+    return message
+
+
+def lose_room(bot, fake, name, *, forget):
+    """Take a room away. With forget=True, as if this house was set up before the bot knew about it."""
+    cid = int(db.get_setting(bot.conn, f"channel:{name}"))
+    bot.get_guild(GUILD)._channels.pop(cid)
+    del fake.channels[cid]
+    for message in fake.in_channel(name):
+        del fake.messages[int(message["id"])]
+    if forget:
+        bot.conn.execute("DELETE FROM settings WHERE key=?", (f"channel:{name}",))
+
+
+def rooms(fake):
+    """Names from top to bottom, without the category."""
+    return [c["name"].partition("・")[2] for c in sorted(fake.channels.values(), key=lambda c: (c["position"], int(c["id"]))) if c["type"] == 0]
+
+
+def test_a_house_from_before_the_calendar_gets_its_room_once(run):
+    async def scenario(bot, fake):
+        home, make = bot.get_cog("Household"), bot.http.request
+        await home.on_ready()
+        assert not fake.channels  # nothing is made before /setup
+        await household(fake)
+        lose_room(bot, fake, "calendar", forget=True)
+        assert rooms(fake) == ["wilsons-spot", "living-room", "groceries", "photo-wall"]
+        assert "Add something in #calendar" in shown(await redraw(bot, fake))
+        overwrites = copy.deepcopy([c["permission_overwrites"] for c in fake.channels.values()])
+
+        async def refuse(route, **kwargs):
+            if route.method == "POST":
+                raise fake.error(discord.Forbidden, 403)
+            return await make(route, **kwargs)
+
+        bot.http.request = refuse
+        await home.on_ready()  # only logged
+        bot.http.request = make
+        assert len(rooms(fake)) == 4 and bot.where("calendar") == "#calendar"
+
+        await asyncio.gather(home.on_ready(), fake.command(ANN, "setup"), home.on_ready())
+        await home.on_ready()
+        assert rooms(fake) == ["wilsons-spot", "calendar", "living-room", "groceries", "photo-wall"]
+        room = fake.channels[int(db.get_setting(bot.conn, "channel:calendar"))]
+        assert room["topic"] == "What's coming up. Tap to add something."
+        access = {int(o["id"]): int(o["allow"]) for o in room["permission_overwrites"]}
+        assert access[APP] & 2048 and not access[ANN] & 2048 and access[ANN] & access[BEN] & 1024
+        assert [c["permission_overwrites"] for c in fake.channels.values() if c is not room] == overwrites
+        first = await calendar(bot, fake)
+        assert first["pinned"] and first["attachments"] and first["flags"] & 4096 and (await calendar(bot, fake)) is first
+
+        for name in ("calendar", "photos"):
+            lose_room(bot, fake, name, forget=False)
+        await home.on_ready()
+        assert len(rooms(fake)) == 3  # someone deleted these
+        bot.conn.execute("DELETE FROM settings WHERE key='calendar:message'")  # and started over
+        await fake.command(ANN, "setup")
+        assert rooms(fake)[:3] == ["wilsons-spot", "calendar", "living-room"] and len(rooms(fake)) == 5
+        again = await calendar(bot, fake)
+        assert again["id"] != first["id"] and again["nonce"] != first["nonce"]  # Discord would look for the old room's message
+
+    run(scenario)
+
+
+def test_a_room_made_just_before_a_crash_is_not_made_again(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        bot.conn.execute("DELETE FROM settings WHERE key='channel:calendar'")
+        await bot.get_cog("Household").on_ready()
+        assert len(rooms(fake)) == 5 and bot.home_channel("calendar")
+
+    run(scenario)
+
+
+def test_the_calendar_shows_whats_coming_up(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, today = bot.conn, bot.today()
+        board = await calendar(bot, fake)
+        assert "Nothing planned yet" in shown(board) and "Add event" in shown(board)
+        assert labels(board) == ["Add event", "Change or remove", "Look ahead", "Add to my phone"]
+        nothing = await fake.click(ANN, board, "Change or remove")
+        assert nothing.ephemeral and "nothing on the calendar" in nothing.text
+        for label in labels(board):
+            assert "private household bot" in (await fake.click(STRANGER, board, label)).text
+
+        def add(title, days, **kwargs):
+            return events.add(conn, title, today + timedelta(days=days), today, **kwargs)
+
+        add("Dinner with _Sam_", 0, at="7pm", location="Main St")
+        add("Yoga", 1, at="6pm", rule="daily")
+        add("Book club", 2, rule="weekly:fri")
+        add("Dentist", 9, at="9am")
+        add("Japan", 200, countdown=True)
+        add("Too far off", 61)
+        bills.add(conn, "Rent", 120000, "monthly", today + timedelta(days=5))
+        bills.add(conn, "Late", 5000, "monthly:12", today - timedelta(days=1))
+        away.add(conn, BEN, today + timedelta(days=3), today + timedelta(days=4), today)
+        assert shown(await calendar(bot, fake)).splitlines() == [
+            "**This week**",
+            "**Today** 7:00 PM Dinner with \\_Sam\\_ · Main St",
+            "**Tomorrow** 6:00 PM Yoga · every day",
+            "**Fri Jan 15** Book club · every week",
+            "**Sat Jan 16** 🧳 Ben away until Sun Jan 17",
+            "**Mon Jan 18** 🧾 Rent",
+            "**Later**",
+            "**Fri Jan 22** 9:00 AM Dentist",
+            "**Fri Feb 12** 🧾 Late",
+            "**Sun Aug 1** ⏳ Japan · 200 days to go"]
+
+    run(scenario)
+
+
+def test_two_hundred_events_still_fit_in_one_message(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        first = await calendar(bot, fake)
+        for number in range(200):  # every character is escaped, so text doubles
+            events.add(bot.conn, "_" * 100, bot.today() + timedelta(days=number % 50), bot.today(), at="7pm", location="_" * 100, countdown=True)
+        board = await calendar(bot, fake)  # the fake enforces 40 components and 4000 characters
+        assert board["id"] == first["id"] and shown(board).count("more") == 2
+        pick = (await fake.click(ANN, board, "Change or remove")).messages[-1]
+        assert "/event change" in pick["content"] and len(fake.button(pick, SELECT)["options"]) == 25
+        await fake.click(ANN, board, "Look ahead")
+        assert len(await fake.suggest(ANN, "event change", "event")) == 25
+        assert "More in" in shown(await redraw(bot, fake))
+
+    run(scenario)
+
+
+def test_the_calendar_is_only_drawn_again_when_it_would_look_different(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        drawn, render, send, edits = [], bot.render, bot.http.request, []
+
+        async def rendered(*args, **kwargs):
+            drawn.append(1)
+            return await render(*args, **kwargs)
+
+        async def sent(route, **kwargs):
+            if route.method == "PATCH":
+                edits.append(1)
+                if len(edits) == 2:
+                    raise fake.error(discord.HTTPException, 500)
+            return await send(route, **kwargs)
+
+        bot.render, bot.http.request = rendered, sent
+        first = await calendar(bot, fake)
+        chores.add(bot.conn, "Dishes", 10, "daily", bot.today())
+        assert await calendar(bot, fake) is first and (len(drawn), len(edits)) == (1, 0)
+        events.add(bot.conn, "Dentist", bot.today() + timedelta(days=1), bot.today())
+        assert "**Tomorrow** Dentist" in shown(await calendar(bot, fake)) and (len(drawn), len(edits)) == (2, 1)
+
+        fake.clock[0] += timedelta(hours=9)  # past the 3 AM rollover, and Discord is having a moment
+        with pytest.raises(discord.HTTPException):
+            await calendar(bot, fake)
+        assert "**Today** Dentist" in shown(await calendar(bot, fake)) and len(edits) == 3
+        del fake.messages[int(first["id"])]  # deleted by hand
+        again = await calendar(bot, fake)
+        assert again["pinned"] and again["attachments"] and "Dentist" in shown(again)
+        bot.get_cog("Calendar").drawn = None  # a restart
+        assert await calendar(bot, fake) is again
+
+    run(scenario)
+
+
+def copies(fake):
+    """What Discord's own events list shows."""
+    return [(e["name"], datetime.fromisoformat(e["scheduled_start_time"]).astimezone(TZ).strftime("%a %d %H:%M"),
+             e["entity_metadata"]["location"]) for e in fake.events.values()]
+
+
+def filled(form):
+    return [row["components"][0].get("value", "") for row in form.callback["data"]["components"]]
+
+
+async def card(bot, fake, uid, title):
+    """The private card for an event, by way of the room's button and the picker."""
+    pick = (await fake.click(uid, await calendar(bot, fake), "Change or remove")).messages[-1]
+    value = next(o["value"] for o in fake.button(pick, SELECT)["options"] if o["label"] == title)
+    reply = await fake.click(uid, pick, SELECT, values=[value])
+    assert pick["flags"] & 64
+    return reply.messages[-1]
+
+
+def test_events_are_added_changed_and_removed_by_tapping(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        remind, home = bot.get_cog("Events").remind, lambda: fake.in_channel("home")[-1]["content"]
+        form = await fake.click(ANN, await calendar(bot, fake), "Add event")
+        assert (await fake.submit(ANN, form, "Dentist", "today", "7pm", "Main St", "")).ephemeral
+        assert "Added: Wed Jan 13, 7:00 PM Dentist · Main St" in home() and copies(fake) == [("Dentist", "Wed 13 19:00", "Main St")]
+        await remind()
+        assert "Coming up: 7:00 PM Dentist" in home()
+
+        # a new name isn't worth a second reminder
+        seen = await card(bot, fake, BEN, "Dentist")
+        assert "**Today** 7:00 PM Dentist · Main St" in seen["content"]
+        form = await fake.click(BEN, seen, "Change")
+        assert filled(form) == ["Dentist", "1/13/2027", "7:00 PM", "Main St", "once"]
+        assert (await fake.submit(BEN, form, "Dentist (Ann)", *filled(form)[1:])).ephemeral
+        assert home() == "✏️ Changed Dentist\nNow called Dentist (Ann)" and copies(fake) == [("Dentist (Ann)", "Wed 13 19:00", "Main St")]
+        posts = len(fake.in_channel("home"))
+        await remind()
+        same = await fake.submit(BEN, await fake.click(BEN, seen, "Change"), *filled(await fake.click(BEN, seen, "Change")))
+        assert same.ephemeral and "how it is already" in same.text and len(fake.in_channel("home")) == posts
+
+        # another time is
+        form = await fake.click(BEN, seen, "Change")
+        bad = await fake.submit(BEN, form, "Dentist", "1/13/2027", "half past", "", "once")
+        form = await fake.click(BEN, bad.messages[-1], "Try again")
+        await fake.submit(BEN, form, "Dentist", "1/13/2027", "6:45pm", "", "once")
+        assert home().splitlines()[1:] == ["Now called Dentist", "Wed Jan 13, 7:00 PM → Wed Jan 13, 6:45 PM", "Where: no place set"]
+        assert copies(fake) == [("Dentist", "Wed 13 18:45", "Home")]
+        await remind()
+        assert "Coming up: 6:45 PM Dentist" in home()
+        await remind()
+
+        form = await fake.click(BEN, seen, "Change")  # Ben has it open three times over when Ann removes it
+        about_to = (await fake.click(BEN, await card(bot, fake, BEN, "Dentist"), "Remove")).messages[-1]
+        asked = (await fake.click(ANN, await card(bot, fake, ANN, "Dentist"), "Remove")).messages[-1]
+        assert "Remove **Dentist**?" in asked["content"] and "repeats" not in asked["content"]
+        kept = (await fake.click(ANN, asked, "Keep it")).messages[-1]
+        asked = (await fake.click(ANN, kept, "Remove")).messages[-1]
+        twice = copy.deepcopy(asked)
+        assert not (await fake.click(ANN, asked, "Yes, remove")).messages[-1]["components"]
+        assert home() == "🗑️ Removed Dentist." and not fake.events
+        posts = len(fake.in_channel("home"))
+        for uid, stale, label in ((ANN, twice, "Yes, remove"), (BEN, about_to, "Yes, remove"), (BEN, about_to, "Keep it"),
+                                  (BEN, seen, "Change"), (BEN, seen, "Remove")):
+            answer = await fake.click(uid, stale, label)
+            assert answer.ephemeral and "already removed" in answer.text, label
+        answer = await fake.submit(BEN, form, "Dentist", "1/14/2027", "", "", "")
+        assert answer.ephemeral and "already removed" in answer.text
+        assert len(fake.in_channel("home")) == posts and "Nothing planned yet" in shown(await calendar(bot, fake))
+        pings = [m["content"] for m in fake.in_channel("home") if "<@" in m["content"]]
+        assert len(pings) == 2 and all("Coming up" in text for text in pings)  # only the reminders
+
+    run(scenario)
+
+
+def test_the_two_of_you_hear_of_a_change_before_discord_is_done_copying_it(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "event add", title="Dentist", day="friday", time="3pm")
+        form = await fake.command(ANN, "event change", event="1")
+        answer, request = asyncio.Event(), bot.http.request
+
+        async def slow(route, **kwargs):
+            if "scheduled-events" in route.path:
+                await answer.wait()
+            return await request(route, **kwargs)
+
+        bot.http.request = slow
+        told = []
+        for step in (fake.submit(ANN, form, "Dentist", "friday", "4pm", "", ""),
+                     fake.command(BEN, "event add", title="Vet", day="friday", time="5pm"),
+                     fake.command(BEN, "event remove", event="1")):
+            told.append(asyncio.create_task(step))
+            before = len(fake.in_channel("home"))
+            async with asyncio.timeout(5):
+                while len(fake.in_channel("home")) == before:
+                    await asyncio.sleep(0.01)
+        board = shown(await calendar(bot, fake))
+        assert "Vet" in board and "Dentist" not in board
+        answer.set()
+        await asyncio.gather(*told)
+        assert copies(fake) == [("Vet", "Fri 15 17:00", "Home")]
+
+    run(scenario)
+
+
+def test_joining_from_a_board_room_leaves_nothing_there(run):
+    async def scenario(bot, fake):
+        await fake.command(ANN, "setup")
+        for name, press in (("calendar", {}), ("dashboard", {"values": [str(BEN)]})):
+            setup = await fake.command(ANN, "setup", channel=int(db.get_setting(bot.conn, f"channel:{name}")))
+            await fake.click(ANN, setup.messages[-1], 5 if press else "Join the house", **press)  # 5 is a people picker
+            assert "Welcome home" in fake.in_channel("home")[-1]["content"]
+            assert not [m for m in fake.in_channel(name) if "Welcome home" in m.get("content", "") and not m["flags"] & 64]
+        assert len(db.members(bot.conn)) == 2
+
+    run(scenario)
+
+
+def test_a_series_is_changed_from_the_day_people_see(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn = bot.conn
+        yoga = events.add(conn, "Yoga", datetime(2026, 10, 2).date(), bot.today(), at="6pm", rule="weekly:fri", countdown=True)
+        await bot.get_cog("Events").mirror(yoga)
+        club = events.add(conn, "Club", bot.today(), bot.today(), rule="weekly:mon,thu")
+        form = await fake.command(ANN, "event change", event=(await fake.suggest(ANN, "event change", "event", "yoga"))[0]["value"])
+        assert filled(form) == ["Yoga", "1/15/2027", "6:00 PM", "", "every week"] and "every one" in form.callback["data"]["title"]
+        # Ben changes something else while Ann has the form open
+        await fake.submit(BEN, await fake.command(BEN, "event change", event=str(yoga)), "Yoga", "1/15/2027", "6:00 PM", "Hall", "every week")
+        assert events.get(conn, yoga)["date"] == "2026-10-02"  # the series still started when it did
+        await fake.submit(ANN, form, "Yoga", "1/16/2027", "6:00 PM", "", "every week")
+        row = events.get(conn, yoga)
+        assert (row["date"], row["rule"], row["location"], row["countdown"]) == ("2027-01-16", "weekly:sat", "Hall", 1)
+        assert copies(fake) == [("Yoga", "Sat 16 18:00", "Hall")]
+        assert fake.in_channel("home")[-1]["content"].splitlines()[1:] == ["Fri Jan 15, 6:00 PM → Sat Jan 16, 6:00 PM", "Repeats: every week"]
+        fake.clock[0] += timedelta(days=5)
+        await bot.get_cog("Events").remirror(bot.today())
+        assert ("Yoga", "Sat 23 18:00", "Hall") in copies(fake)
+
+        form = await fake.command(ANN, "event change", event=str(club))
+        assert filled(form)[4] == "every Mon, Thu"
+        await fake.submit(ANN, form, "Club night", *filled(form)[1:])
+        assert events.get(conn, club)["rule"] == "weekly:mon,thu"
+        asked = (await fake.click(ANN, await card(bot, fake, ANN, "Club night"), "Remove")).messages[-1]
+        assert "all of them go" in asked["content"]
+
+    run(scenario)
+
+
+def test_discord_saying_no_never_gets_in_the_way_of_our_own_events(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        cog = bot.get_cog("Events")
+
+        async def change(*values):
+            await fake.submit(ANN, await fake.command(ANN, "event change", event="1"), *values)
+            return shown(await calendar(bot, fake))
+
+        fake.refuse_events = ("POST",)
+        await fake.command(ANN, "event add", title="Dentist", day="friday", time="3pm")
+        assert "Dentist" in shown(await calendar(bot, fake)) and not fake.events
+        fake.refuse_events = ()
+        await cog.remirror(bot.today())  # the night job
+        assert copies(fake) == [("Dentist", "Fri 15 15:00", "Home")]
+
+        fake.refuse_events = ("DELETE",)
+        assert "**Fri Jan 15** 4:00 PM Dentist" in await change("Dentist", "friday", "4pm", "", "")
+        assert ("Dentist", "Fri 15 16:00", "Home") in copies(fake)  # the new one doesn't wait for the old one to go
+        fake.refuse_events = ("GET", "POST", "DELETE")
+        assert "**Sat Jan 16** 4:00 PM Dentist" in await change("Dentist", "saturday", "4pm", "", "")
+        fake.refuse_events = ()
+        await cog.remirror(bot.today())
+        assert copies(fake) == [("Dentist", "Sat 16 16:00", "Home")]
+
+        fake.events.clear()  # cancelled by hand in Discord
+        await cog.remirror(bot.today())
+        assert not fake.events and "Dentist" in shown(await calendar(bot, fake))
+        assert "5:00 PM Dentist" in await change("Dentist", "saturday", "5pm", "", "")
+        assert copies(fake) == [("Dentist", "Sat 16 17:00", "Home")]
+        events.edit(bot.conn, 1, bot.today(), title="Vet")  # we stop before Discord hears of it
+        await cog.remirror(bot.today())
+        assert copies(fake) == [("Vet", "Sat 16 17:00", "Home")]
+        fake.refuse_events = ("DELETE",)
+        await fake.command(ANN, "event remove", event="1")
+        assert "Nothing planned yet" in shown(await calendar(bot, fake))
+        fake.refuse_events = ()
+        await cog.remirror(bot.today())
+        assert not fake.events
+        await fake.command(ANN, "event add", title="Lunch", day="friday")
+        events.remove(bot.conn, 2)
+        await cog.remirror(bot.today())
+        assert not fake.events
+
+    run(scenario)
+
+
+def test_a_change_while_the_copy_is_still_being_made_leaves_one_right_copy(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        adding = asyncio.create_task(fake.command(ANN, "event add", title="Dentist", day="friday", time="3pm"))
+        while not events.active(bot.conn):
+            await asyncio.sleep(0)
+        await fake.submit(BEN, await fake.command(BEN, "event change", event="1"), "Vet", "friday", "3pm", "", "")
+        await adding
+        assert copies(fake) == [("Vet", "Fri 15 15:00", "Home")]
+
+    run(scenario)
+
+
+def test_looking_ahead_and_the_phone_file_are_private(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        events.add(bot.conn, "Dentist", bot.today() + timedelta(days=1), bot.today())
+        events.add(bot.conn, "Anniversary", bot.today() + timedelta(days=60), bot.today(), location="Lisbon")
+        board = await calendar(bot, fake)
+        looked = await fake.click(ANN, board, "Look ahead")
+        page = looked.messages[-1]
+        assert looked.ephemeral and page["attachments"] and page["content"] == "Nothing planned in February yet."
+        assert labels(page) == ["◀ January", "March ▶"]
+        page = (await fake.click(ANN, page, "March")).messages[-1]
+        assert page["content"] == "**Sun Mar 14** Anniversary · Lisbon" and len(page["attachments"]) == 1
+        for _ in range(2):
+            page = (await fake.click(ANN, page, "◀")).messages[-1]
+        assert "**Tomorrow** Dentist" in page["content"] and fake.button(page, "◀")["disabled"] and not fake.button(page, "▶")["disabled"]
+        file = await fake.click(BEN, board, "phone")
+        assert file.ephemeral and file.messages[-1]["attachments"][0]["filename"] == "homebase.ics"
+        # whoever owns the server can type in here, and even then nothing is left behind
+        room = int(board["channel_id"])
+        await fake.command(ANN, "event add", channel=room, title="Lunch", day="friday")
+        await fake.command(ANN, "event agenda", channel=room)
+        await fake.command(ANN, "event remove", channel=room, event="1")
+        await fake.command(ANN, "away", channel=room, end="friday")
+        assert await calendar(bot, fake) is board and "Removed Dentist" in fake.in_channel("home")[-2]["content"]
 
     run(scenario)

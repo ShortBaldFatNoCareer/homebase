@@ -52,16 +52,21 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 5. **Bills** are reminders and a record. No who-owes-whom. Reminders: 3 days, 1 day, day of, then one line in the digest. Autopay: only a day-of "confirm the amount".
 6. **Away**: `/away` for one person or the household, max 30 days, may start up to 3 days ago. Household away: chores hidden and moved to the return day, streaks freeze.
    One person away: their streak freezes, rotation skips them, their assigned chores show as "anyone".
-7. **Channels**: #dashboard (bot-only posts), #home (digest, activity, recap, commands), #groceries, #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
+7. **Channels**: #dashboard and #calendar (bot-only posts, one living message each), #home (digest, activity, recap, commands), #groceries, #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
    top level: /setup /join /me /undo /away /recap. Cut: reward stock and cooldown, albums, body measurements.
 8. **Time**: household day rolls over at 03:00 local. No pings 21:00-08:00. Digest 08:00 (catch-up window 6 h). Recap Sunday 19:00 (until Monday 23:59). Jobs keyed (job, period).
 9. **Security**: GUILD_ID required, max 2 members, every command/button/modal gated on guild + membership. `/join` for the first person needs Manage Server;
    the second is added by the first with `/join @partner`. Channels visible only to members and the bot. `allowed_mentions` none by default.
 10. Transactions only through `db.tx`. Instances carry `rev`, included in ledger refs and button ids.
-11. Native Discord events mirror only the next occurrence; failure there never affects our own event.
-12. **Nothing else stays in the dashboard room.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
+11. Native Discord events mirror only the next occurrence; failure there never affects our own event. A copy Discord won't delete is remembered and tried again
+    every night, and one that someone cancels in Discord isn't made again until the event changes or its next occurrence comes up.
+12. **Nothing else stays in the dashboard or calendar room.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
 13. **Dreams** are the household's: 20 activity points per person at home earns that night's dream, settled once after the 03:00 rollover, and an undo
     never takes one back. No points come from them. Places with the fewest finds come first, so the first ten are ten new postcards.
 14. **Thanks** carry no points and no ping. One per post, from the other person, never counted per person in public.
 15. **Left out on purpose**, after looking at similar apps: rooms with dirt meters (long setup, and a red bar is guilt), weekly winners, and anything
     that needs upkeep of its own.
+16. **The calendar has a room**, because a line on the dashboard was easy to miss. Its picture is drawn again only when something on it would look different.
+    Editing is for the whole series, starting from the next occurrence, and changes only the boxes someone typed in. A reminder belongs to a time, so moving an event
+    sends a new one and renaming it doesn't.
+17. **New rooms**: when an update brings a room, a house that is already set up gets it the next time the bot starts. A room someone deleted comes back only with `/setup`.

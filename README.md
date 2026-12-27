@@ -34,7 +34,7 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 **5. In Discord**
 1. `/join` to add yourself, then `/join partner:@them`.
-2. `/setup` creates #🐾・wilsons-spot (the dashboard), #🏡・living-room (home), #🛒・groceries and #📸・photo-wall, visible to the two of you.
+2. `/setup` creates #🐾・wilsons-spot (the dashboard), #📅・calendar, #🏡・living-room (home), #🛒・groceries and #📸・photo-wall, visible to the two of you.
 3. Press **Load starter chores and rewards**, or start from scratch.
 
 ## Everyday use
@@ -50,7 +50,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout**, or `/fit log` |
 | Bills | **✅ Paid** on the day it's due, or `/bill add`, `/bill paid`, `/bill chart` |
-| Calendar | `/event add`, `/event agenda`, `/event export` |
+| Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
 | Projects | `/project new`, `/project task`, `/project view` |
 | Photos | `/photo add`, `/photo browse` |
 | Spend points | `/store browse` |

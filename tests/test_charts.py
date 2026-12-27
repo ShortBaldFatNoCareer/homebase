@@ -38,5 +38,14 @@ def test_edge_cases_render(chart, data):
         assert is_png(chart(data))
 
 
+@pytest.mark.parametrize("title", ["Dinner with Sam", LONG, "", "🎉🎉", "👨‍👩‍👧", "寿司", "$5 and $10", "$x^2$", "_snake_case_", "\\frac{", "a\nb", "x" * 100, "ünï çødé"])
+def test_the_month_draws_any_title(title):
+    first = date(2027, 1, 10)
+    items = {first + timedelta(days=n): [(kind, title) for kind in ("event", "bill", "away")[:n % 4]] * (1 + n % 3) for n in range(28)}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)  # missing glyphs
+        assert is_png(charts.month("January 2027", first, 4, DAY, items))
+
+
 def test_targets():
     assert is_png(charts.workout_minutes({"Ann": {DAY: 30}}, {"Ann": 90}))

@@ -34,19 +34,77 @@ def clock_text(hhmm: str) -> str:
 
 def add(conn, title: str, day: date, today: date, *, at: str | None = None, minutes: int = 60, location: str = "",
         rule: str = "once", user_id: int | None = None, countdown: bool = False) -> int:
-    title = title.strip()[:100]
-    rule = recur.parse(rule, day)
-    if not title:
-        raise UserError("The event needs a title.")
     if not 1 <= minutes <= 1440:
         raise UserError("An event can last from 1 minute to 24 hours.")
-    if rule == "once" and day < today:
-        raise UserError("That date has already passed.")
+    rule = recur.parse(rule, day)
     with db.tx(conn):
         return conn.execute(
             "INSERT INTO events(title,date,time,minutes,location,rule,created_by,countdown) VALUES(?,?,?,?,?,?,?,?)",
-            (title, recur.on_or_after(rule, day).isoformat(), parse_time(at) if at else None, minutes,
-             location.strip()[:100], rule, user_id, countdown)).lastrowid
+            (_title(title), _first(rule, day, today), _time(at), minutes, location.strip()[:100], rule, user_id, countdown)).lastrowid
+
+
+def _title(text: str) -> str:
+    if not text.strip():
+        raise UserError("The event needs a title.")
+    return text.strip()[:100]
+
+
+def _first(rule: str, day: date, today: date) -> str:
+    """The date a series starts on."""
+    if rule == "once" and day < today:
+        raise UserError("That date has already passed.")
+    return recur.on_or_after(rule, day).isoformat()
+
+
+def _time(text: str | None) -> str | None:
+    return None if not text or text.strip().lower() == "all day" else parse_time(text)
+
+
+def edit(conn, event_id: int, today: date, *, title: str | None = None, day: date | None = None, at: str | None = None,
+         location: str | None = None, rule: str | None = None) -> tuple[dict, list[str]]:
+    """None leaves a field as it is, and at="" means all day. Returns the row as it was and a line for each change people can see.
+
+    `day` and `rule` are about the next occurrence, which is the one people see: "every week" moved to a Saturday is every Saturday.
+    """
+    with db.tx(conn):
+        old = dict(live(conn, event_id))
+        new = dict(old)
+        if title is not None:
+            new["title"] = _title(title)
+        if at is not None:
+            new["time"] = _time(at)
+        if location is not None:
+            new["location"] = location.strip()[:100]
+        if day or rule:
+            seen = next_day(old, today) or date.fromisoformat(old["date"])
+            new["rule"] = recur.parse(rule or recur.words(old["rule"], seen), day or seen)
+            new["date"] = _first(new["rule"], day or seen, today)
+            if day and not rule and new["date"] != day.isoformat():
+                raise UserError(f"This one repeats {recur.describe(old['rule'])}, and {day:%A %b} {day.day} doesn't fit that. "
+                                "Change how often it repeats too.")
+        done = _changes(old, new, today)
+        if done:
+            conn.execute("UPDATE events SET title=:title, date=:date, time=:time, location=:location, rule=:rule WHERE id=:id", new)
+            drop_copy(conn, event_id)
+    return old, done
+
+
+def _changes(old: dict, new: dict, today: date) -> list[str]:
+    before, after = (when(row, next_day(row, today) or date.fromisoformat(row["date"])) for row in (old, new))
+    out = []
+    if new["title"] != old["title"]:
+        out.append(f"Now called {new['title']}")
+    if after != before:
+        out.append(f"{before} → {after}")
+    if new["location"] != old["location"]:
+        out.append(f"Where: {new['location'] or 'no place set'}")
+    if new["rule"] != old["rule"]:
+        out.append(f"Repeats: {recur.words(new['rule'], date.fromisoformat(new['date']))}")
+    return out
+
+
+def when(row, day: date) -> str:
+    return f"{day:%a %b} {day.day}, {clock_text(row['time']) if row['time'] else 'all day'}"
 
 
 def get(conn, event_id: int):
@@ -56,25 +114,65 @@ def get(conn, event_id: int):
     return row
 
 
+def live(conn, event_id: int):
+    """An event that is still on the calendar."""
+    row = get(conn, event_id)
+    if not row["active"]:
+        raise UserError("That event is already removed.")
+    return row
+
+
 def active(conn) -> list:
     return conn.execute("SELECT * FROM events WHERE active=1 ORDER BY date, time, title").fetchall()
 
 
 def remove(conn, event_id: int):
-    """Returns the row as it was, so the Discord mirror can be cleaned up."""
+    """Returns the row as it was."""
     with db.tx(conn):
-        row = get(conn, event_id)
-        if not conn.execute("UPDATE events SET active=0 WHERE id=? AND active=1", (event_id,)).rowcount:
-            raise UserError("That event is already removed.")
+        row = live(conn, event_id)
+        conn.execute("UPDATE events SET active=0 WHERE id=?", (event_id,))
+        drop_copy(conn, event_id)
     return row
 
+
+# ---- Discord's copy of the next occurrence
 
 def set_mirror(conn, event_id: int, discord_event_id: int, day: date) -> None:
     conn.execute("UPDATE events SET discord_event_id=?, mirrored_date=? WHERE id=?", (discord_event_id, day.isoformat(), event_id))
 
 
+def drop_copy(conn, event_id: int) -> None:
+    """Let go of Discord's copy. Its id is kept aside until Discord has really deleted it."""
+    with db.tx(conn):
+        copy = get(conn, event_id)["discord_event_id"]
+        if copy:
+            db.set_setting(conn, f"dropped_event:{copy}", 1)
+            conn.execute("UPDATE events SET discord_event_id=NULL, mirrored_date=NULL WHERE id=?", (event_id,))
+
+
+def dropped_copies(conn) -> list[int]:
+    return [int(row[0].partition(":")[2]) for row in conn.execute("SELECT key FROM settings WHERE key LIKE 'dropped_event:%'")]
+
+
+def forget_copy(conn, discord_event_id: int) -> None:
+    conn.execute("DELETE FROM settings WHERE key=?", (f"dropped_event:{discord_event_id}",))
+
+
+# ---- when things happen
+
 def _falls_on(row, day: date) -> bool:
     return recur.occurs_on(row["rule"], date.fromisoformat(row["date"]), day)
+
+
+def next_day(row, day: date) -> date | None:
+    """The first occurrence on or after `day`."""
+    return recur.next_on(row["rule"], date.fromisoformat(row["date"]), day)
+
+
+def ahead(conn, day: date) -> list[tuple]:
+    """(next date, event row) for everything that still happens on or after `day`, soonest first. A series is there once."""
+    found = [(when, row) for row in active(conn) if (when := next_day(row, day))]
+    return sorted(found, key=lambda pair: (pair[0], pair[1]["time"] or "", pair[1]["title"], pair[1]["id"]))
 
 
 def on_day(conn, day: date) -> list:
@@ -98,12 +196,10 @@ def start_end(row, day: date, tz: tzinfo) -> tuple[datetime, datetime]:
 
 def next_occurrence(row, now: datetime) -> date | None:
     """Date of the first occurrence that hasn't started yet."""
-    day = max(date.fromisoformat(row["date"]), now.date())
-    for _ in range(800):
-        if _falls_on(row, day) and start_end(row, day, now.tzinfo)[0].timestamp() > now.timestamp():
-            return day
-        day += timedelta(days=1)
-    return None
+    day = next_day(row, now.date())
+    if day and start_end(row, day, now.tzinfo)[0].timestamp() <= now.timestamp():
+        day = next_day(row, day + timedelta(days=1))
+    return day
 
 
 def describe_line(row) -> str:
@@ -123,27 +219,29 @@ def countdowns(conn, today: date) -> list[tuple[int, str]]:
     out = []
     for row in active(conn):
         if row["countdown"]:
-            days = next((n for n in range(366) if _falls_on(row, today + timedelta(days=n))), 0)
-            if days > 1:  # today and tomorrow have their own lines
+            day = next_day(row, today)
+            days = (day - today).days if day else 0
+            if 1 < days <= 365:  # today and tomorrow have their own lines
                 out.append((days, row["title"]))
     return sorted(out)
 
 
 def due_reminders(conn, now: datetime) -> list[tuple]:
-    """(event row, date) for timed events starting within the hour that haven't been announced."""
+    """(event row, date) for timed events starting within the hour that haven't been announced for that time."""
     out = []
     for day in (now.date(), now.date() + timedelta(days=1)):
         for row in on_day(conn, day):
             if row["time"] is None:
                 continue
             left = start_end(row, day, now.tzinfo)[0].timestamp() - now.timestamp()
-            if 0 < left <= REMIND_BEFORE.total_seconds() and db.get_setting(conn, f"event_reminder:{row['id']}:{day}") is None:
+            told = db.get_setting(conn, f"event_reminder:{row['id']}:{day}")  # the time it was sent for, or 1 from before events could move
+            if 0 < left <= REMIND_BEFORE.total_seconds() and told not in (row["time"], "1"):
                 out.append((row, day))
     return out
 
 
-def mark_reminded(conn, event_id: int, day: date) -> None:
-    db.set_setting(conn, f"event_reminder:{event_id}:{day}", 1)
+def mark_reminded(conn, row, day: date) -> None:
+    db.set_setting(conn, f"event_reminder:{row['id']}:{day}", row["time"])
 
 
 # ---- .ics export

@@ -7,7 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from .. import ui
-from ..bot import HomebaseBot, say
+from ..bot import CHANNELS, HomebaseBot, say
 from ..core import bills, db, meals, projects, recur
 from ..core.errors import UserError
 from .bills import add_bill
@@ -116,12 +116,11 @@ async def save_groceries(interaction, items: str) -> None:
     await add_and_reply(interaction, items, ephemeral=True)
 
 
-async def save_event(interaction, title: str, day: str, at: str, often: str) -> None:
+async def save_event(interaction, title: str, day: str, at: str, place: str, often: str) -> None:
     bot = interaction.client
     first = ui.parse_day(day, bot.today())
     rule = recur.parse(often or "once", first)
-    text = await bot.get_cog("Events").create(interaction, title, first, at or None, rule, quiet=True)
-    await tell(interaction, text)
+    await bot.get_cog("Events").create(interaction, title, first, at, rule, location=place)
 
 
 async def save_bill(interaction, name: str, amount: str, due: str, often: str) -> None:
@@ -168,6 +167,7 @@ FORMS = {
         Field("What's happening?", "Dentist", True, 100),
         Field("Which day?", DAY, True, 20),
         Field("What time?", "7pm. Empty means all day", max_length=10),
+        Field("Where?", "Main St, or leave empty", max_length=100),
         Field("Repeats?", "Empty means once. Or: every week, monthly")), save_event),
     "bill": Form("New bill", (
         Field("Bill", "Electric", True),
@@ -255,7 +255,7 @@ class PlanDinnerButton(ui.GatedButton, template=r"hb:quick:dinner"):
         await interaction.response.send_modal(QuickModal(FORMS["dinner"]))
 
 
-# key: (emoji, title, text). {home}, {dashboard}, {groceries}, {photos} become channel mentions.
+# key: (emoji, title, text). {home}, {dashboard}, {calendar}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
               "• {dashboard} is today. Tap a thing when it's done.\n"
@@ -278,10 +278,17 @@ TOPICS = {
                  "• Tap **💪 Workout** in {dashboard}. 10 minutes or more earns points.\n"
                  "• Pick your weekly goal with `/fit target`.\n"
                  "• `/fit history` graphs your weeks. `/fit weight` is private to you."),
-    "bills": ("🧾", "Bills & calendar",
-              "• **➕ Add** > Bill or Event.\n"
-              "• On the day a bill is due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}.\n"
-              "• `/bill list` and `/event agenda` show what's coming. `/bill chart` graphs spending."),
+    "calendar": ("📅", "Calendar",
+                 "• {calendar} shows the month and what's coming up, for both of you.\n"
+                 "• Tap **➕ Add event** there. Repeats and a place are optional.\n"
+                 "• Tap **✏️ Change or remove** when plans change.\n"
+                 "• **🔎 Look ahead** pages through the next months. **📲 Add to my phone** gives you a file for your own calendar app.\n"
+                 "• Something with a time gets a reminder an hour before.\n"
+                 "• Looking forward to a trip? `/event add` can count down the days."),
+    "bills": ("🧾", "Bills",
+              "• **➕ Add** > Bill.\n"
+              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}.\n"
+              "• `/bill list` shows what's coming. `/bill chart` graphs spending."),
     "projects": ("📸", "Projects & photos",
                  "• **➕ Add** > Project task, then `/project view` to tick tasks off.\n"
                  "• Save a picture with `/photo add`. It lands in {photos}.\n"
@@ -302,7 +309,7 @@ TOPICS = {
 
 def help_embed(bot: HomebaseBot, key: str) -> discord.Embed:
     emoji, title, text = TOPICS[key]
-    rooms = {name: bot.where(name) for name in ("home", "dashboard", "groceries", "photos")}
+    rooms = {name: bot.where(name) for name in CHANNELS}
     return ui.embed(f"{emoji} {title}", text.format(**rooms))
 
 

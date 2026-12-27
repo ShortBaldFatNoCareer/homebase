@@ -15,8 +15,9 @@ from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "dashboard"]
-CHANNELS = ("dashboard", "home", "groceries", "photos")
+COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "quick", "notes", "calendar", "dashboard"]
+CHANNELS = ("dashboard", "calendar", "home", "groceries", "photos")  # from top to bottom
+BOARDS = ("dashboard", "calendar")  # one living message each, and only the bot posts there
 OPEN_COMMANDS = {"setup", "join"}  # usable before you are a member; they do their own checks
 
 
@@ -79,7 +80,7 @@ class HomebaseBot(commands.Bot):
         self.conn = conn if conn is not None else db.connect(cfg.db_path)
         self.jobs: list[Job] = []
         self.chart_lock = asyncio.Lock()
-        self.refresher: Callable[[], Awaitable[None]] | None = None  # set by the dashboard cog
+        self.refreshers: list[Callable[[], Awaitable[None]]] = []  # one for each living message that shows the day
         self._refresh_task: asyncio.Task | None = None
 
     # ---- time
@@ -128,17 +129,16 @@ class HomebaseBot(commands.Bot):
             return None
 
     def refresh_dashboard(self) -> None:
-        """Ask for a dashboard update. Bursts collapse into one edit."""
-        if self.refresher is None or (self._refresh_task and not self._refresh_task.done()):
+        """Ask for an update of the dashboard and the calendar. Bursts collapse into one edit."""
+        if not self.refreshers or (self._refresh_task and not self._refresh_task.done()):
             return
 
         async def later():
             await asyncio.sleep(3)
             self._refresh_task = None  # changes from here on need another pass
-            try:
-                await self.refresher()
-            except Exception:
-                log.exception("dashboard refresh failed")
+            for error in await asyncio.gather(*(refresh() for refresh in self.refreshers), return_exceptions=True):
+                if error is not None:
+                    log.error("dashboard refresh failed", exc_info=error)
 
         self._refresh_task = asyncio.create_task(later())
 

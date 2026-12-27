@@ -60,8 +60,78 @@ def test_reminder_an_hour_before_once(conn, now):
     assert events.due_reminders(conn, now - timedelta(minutes=1)) == []
     ((row, day),) = events.due_reminders(conn, now)
     assert (row["id"], day) == (event_id, TODAY)
-    events.mark_reminded(conn, event_id, day)
+    events.mark_reminded(conn, row, day)
     assert events.due_reminders(conn, now + timedelta(minutes=5)) == []
+
+
+def test_a_moved_event_is_reminded_again_and_an_unchanged_time_is_not(conn, now):
+    event_id = add(conn, at="7pm")
+
+    def told(later=0):
+        found = events.due_reminders(conn, now + timedelta(minutes=later))
+        for row, day in found:
+            events.mark_reminded(conn, row, day)
+        return [row["time"] for row, _ in found]
+
+    assert told() == ["19:00"]
+    events.edit(conn, event_id, TODAY, title="Late dinner", location="Main St")
+    assert told(1) == []
+    events.edit(conn, event_id, TODAY, at="7:30pm")
+    events.edit(conn, event_id, TODAY, at="7pm")
+    assert told(2) == []
+    events.edit(conn, event_id, TODAY, at="7:30pm")
+    assert told(35) == ["19:30"] and told(36) == []
+    conn.execute("UPDATE settings SET value='1' WHERE key LIKE 'event_reminder:%'")  # sent before an event could be moved
+    assert told(37) == []
+
+
+def test_edit_changes_only_what_it_is_given(conn):
+    event_id = add(conn, "Gym", rule="weekly:wed", at="6pm", location="Hall", minutes=90, countdown=True)
+    before = tuple(events.get(conn, event_id))
+    for same in ({}, {"day": TODAY}, {"rule": "every week"}, {"rule": "wednesdays", "at": "18:00", "title": " Gym "}):
+        assert events.edit(conn, event_id, TODAY, **same)[1] == [] and tuple(events.get(conn, event_id)) == before
+    old, done = events.edit(conn, event_id, TODAY, title="Swim", day=TODAY + timedelta(days=1), at="", location="")
+    assert old["title"] == "Gym"
+    assert done == ["Now called Swim", "Wed Jan 13, 6:00 PM → Thu Jan 14, all day", "Where: no place set", "Repeats: every week"]
+    row = events.get(conn, event_id)
+    assert (row["rule"], row["time"], row["minutes"], row["countdown"]) == ("weekly:thu", None, 90, 1)
+    assert events.edit(conn, event_id, TODAY, rule="once")[1] == ["Repeats: once"]
+    assert events.get(conn, event_id)["date"] == "2027-01-14"
+
+
+def test_a_refused_edit_changes_nothing(conn):
+    event_id = add(conn)
+    before = tuple(events.get(conn, event_id))
+    for wrong in ({"title": " "}, {"at": "soon"}, {"day": TODAY - timedelta(days=1)}, {"rule": "sometimes", "title": "New"}):
+        with pytest.raises(UserError):
+            events.edit(conn, event_id, TODAY, **wrong)
+        assert tuple(events.get(conn, event_id)) == before
+    events.remove(conn, event_id)
+    with pytest.raises(UserError, match="already removed"):
+        events.edit(conn, event_id, TODAY, title="New")
+
+
+@pytest.mark.parametrize("rule", ["once", "daily", "every:3", "every:14", "weekly:fri", "weekly:mon,thu", "monthly:15", "monthly:31",
+                                  "yearly:03-14", "yearly:02-29"])
+def test_a_repeat_in_words_reads_back_as_the_same_rule(conn, rule):
+    event = events.get(conn, add(conn, rule=rule))
+    for ahead in (0, 40, 400):  # the form shows the next occurrence, whenever it is opened
+        day = events.next_day(event, TODAY + timedelta(days=ahead))
+        assert day is None or recur.parse(recur.words(rule, day), day) == rule
+    assert recur.words("every:1", TODAY) == "every day" and recur.words("yearly:02-29", date(2027, 2, 28)) == "yearly on 02-29"
+
+
+@pytest.mark.parametrize("rule, fits, not_fits", [("weekly:mon,thu", date(2027, 1, 18), date(2027, 1, 20)),
+                                                  ("monthly:31", date(2027, 3, 31), date(2027, 2, 27))])
+def test_a_series_moves_only_to_a_day_it_can_fall_on(conn, rule, fits, not_fits):
+    event_id = add(conn, rule=rule)
+    today = date(2027, 2, 1) if rule == "monthly:31" else TODAY
+    with pytest.raises(UserError, match="doesn't fit"):
+        events.edit(conn, event_id, today, day=not_fits)
+    events.edit(conn, event_id, today, day=fits)
+    assert (events.get(conn, event_id)["rule"], events.get(conn, event_id)["date"]) == (rule, fits.isoformat())
+    events.edit(conn, event_id, today, day=not_fits, rule="every week")
+    assert events.get(conn, event_id)["date"] == not_fits.isoformat()
 
 
 def test_reminder_across_midnight(conn):

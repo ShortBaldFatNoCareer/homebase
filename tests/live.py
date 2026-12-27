@@ -20,6 +20,7 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 
 from homebase.bot import HomebaseBot
 from homebase.cogs import household
+from homebase.cogs.quick import TOPICS
 from homebase.config import Config
 from homebase.core import db, dreams, points, wilson
 from homebase.core.errors import UserError
@@ -52,7 +53,7 @@ class LiveDiscord(FakeDiscord):
         body = json.loads(form[0]["value"]) if form else kwargs.get("json")
         if body and (route.method, route.path) == ("POST", "/channels/{channel_id}/messages"):
             body = {**body, "flags": body.get("flags", 0) | 4096}  # silent: the owner sees these rooms too
-        if body:
+        if isinstance(body, dict):  # moving rooms sends a list
             body = copy.deepcopy(body)
             for item in buttons(body):
                 stand_in = f"live-test:{len(self.ids_sent)}"
@@ -182,7 +183,7 @@ async def setup_and_join(bot, live):
     names = {c["name"] for c in live.channels.values()}
     assert {title for title, _ in household.LOOKS.values()} <= names, "a room has another name"
     helped = await live.click(BEN, welcome, "Help")
-    for topic in ("start", "chores", "meals", "workouts", "bills", "projects", "wilson", "store"):
+    for topic in TOPICS:
         await live.click(BEN, helped.messages[-1], 3, values=[topic])
     await live.command(BEN, "help")
 
@@ -272,7 +273,7 @@ async def add_menu(bot, live):
     menu = (await live.click(BEN, board, "Add")).messages[-1]
     for button, values in (("Chore", ("Feed the plants", "mondays and thursdays", "", "take turns")),
                            ("Dinner", ("Tacos", "", "me")), ("Groceries", ("milk, bread",)),
-                           ("Event", ("Vet", "tomorrow", "3pm", "every week")), ("Bill", ("Water", "$40", "tomorrow", "")),
+                           ("Event", ("Vet", "tomorrow", "3pm", "Main St", "every week")), ("Bill", ("Water", "$40", "tomorrow", "")),
                            ("Project task", ("Shed", "Sweep", ""))):
         await live.submit(BEN, await live.click(BEN, menu, button), *values)
     picking = await live.click(BEN, menu, "Project task")
@@ -391,6 +392,60 @@ async def events(bot, live):
     await live.command(ANN, "event agenda")
     await live.command(ANN, "event export")
     await live.command(ANN, "event remove", event=await pick(live, "event remove", "event", "Dentist test"))
+
+
+@step
+async def calendar_room_on_an_older_server(bot, live):
+    """A house set up before there was a calendar gets the room once, right under Wilson's."""
+    guild, cid = bot.get_guild(bot.cfg.guild_id), int(db.get_setting(bot.conn, "channel:calendar"))
+    await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=cid))
+    guild._channels.pop(cid)
+    bot.conn.execute("DELETE FROM settings WHERE key='channel:calendar'")
+    for _ in range(2):
+        await bot.get_cog("Household").on_ready()
+    found = await live.request(Route("GET", "/guilds/{guild_id}/channels", guild_id=guild.id))
+    inside = [c for c in found if c.get("parent_id") == db.get_setting(bot.conn, "channel:category")]
+    order = [c["name"] for c in sorted(inside, key=lambda c: (c["position"], int(c["id"])))]
+    wanted = [household.LOOKS[name][0] for name in ("dashboard", "calendar", "home", "groceries", "photos")]
+    assert [name for name in order if name in wanted] == wanted, "the rooms are in another order"
+
+
+@step
+async def calendar_room(bot, live):
+    async def on_discord():
+        """(name, local start, place) of the test's own scheduled events called Room test."""
+        found = await live.request(Route("GET", "/guilds/{guild_id}/scheduled-events", guild_id=bot.cfg.guild_id))
+        return [(e["name"], datetime.fromisoformat(e["scheduled_start_time"]).astimezone(TZ).strftime("%H:%M"), e["entity_metadata"]["location"])
+                for e in found if e.get("description") == CATEGORY and e["name"].startswith("Room test")]
+
+    cog = bot.get_cog("Calendar")
+    await cog.refresh()
+    await cog.refresh()
+    board, = live.in_channel("calendar")
+    picture = next(i for i in nested(board["components"]) if i["type"] == 12)["items"][0]["media"]
+    assert picture.get("width"), "there's no month on the calendar"
+    left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=board["channel_id"]))
+    assert [m["id"] for m in left] == [board["id"]] and left[0]["pinned"], "not exactly one pinned calendar"
+
+    await live.submit(ANN, await live.click(ANN, board, "Add event"), "Room test", "tomorrow", "6pm", "Main St", "every week")
+    assert await on_discord() == [("Room test", "18:00", "Main St")]
+    await cog.refresh()
+    assert "Room test · Main St · every week" in shown(board)
+    pick = (await live.click(BEN, board, "Change or remove")).messages[-1]
+    value = next(o["value"] for o in live.button(pick, 3)["options"] if o["label"] == "Room test")
+    card = (await live.click(BEN, pick, 3, values=[value])).messages[-1]
+    await live.submit(BEN, await live.click(BEN, card, "Change"), "Room test 2", "tomorrow", "7pm", "", "every week")
+    assert await on_discord() == [("Room test 2", "19:00", "Home")], "Discord's copy didn't follow"
+    await live.command(ANN, "event change", event=value)
+    asked = (await live.click(BEN, card, "Remove")).messages[-1]
+    await live.click(BEN, asked, "Yes, remove it")
+    assert await on_discord() == [], "Discord's copy is still there"
+    page = (await live.click(ANN, board, "Look ahead")).messages[-1]
+    page = (await live.click(ANN, page, "▶")).messages[-1]
+    assert page["attachments"][0].get("width"), "there's no month to look ahead at"
+    await live.click(ANN, board, "phone")
+    await cog.refresh()
+    assert [m["id"] for m in live.in_channel("calendar")] == [board["id"]] and "Room test" not in shown(board)
 
 
 @step

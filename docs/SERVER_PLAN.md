@@ -15,22 +15,32 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | Room | What it's for |
 |---|---|
 | 🐾 wilsons-spot | Wilson, and a button for each thing to do today. The bot keeps it to one message. |
+| 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
 | 🏡 living-room | Chat, hellos and goodnights, notes, what got done |
 | 🛒 groceries | One shared list, tap to check off |
 | 📸 photo-wall | Photos of the two of you, trips, projects and Wilson |
 
-Four rooms is on purpose. Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
+Five rooms is on purpose. The calendar has its own because plans need to be seen without asking for them, and a line on Wilson's list was easy to miss.
+Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 
 ## Wilson's spot, top to bottom
 
 1. Wilson's picture, the date, how he's feeling, his meals and walks, and how many chores are done.
 2. The chores as buttons, soonest first, up to twelve, and *Pick for me* when you can't choose. The rest wait in ☰ More > All chores.
-3. **Today**: dinner with *Plan dinner* or *Cooked*, one bill to pay with *Paid*, then a short line each for the rest.
+3. **Today**: dinner with *Plan dinner* or *Cooked*, one bill to pay with *Paid*, then a short line each for the rest, and the way to the calendar.
 4. **Together**: the week's total, tonight's dream, the shared goal, rewards waiting to happen, then a small line for each of you.
 5. 🐶 Wilson, ➕ Add, 💪 Workout, 🎁 Store and ☰ More, always in the same place.
 
 ☰ More is private: a note, my points, this week, all chores, a memory, Wilson picks dinner, the shared goal, away, undo my last and help.
 Looking something up is answered only to you. Anything that changes something for both of you is posted in the living room.
+
+## The calendar, top to bottom
+
+1. The month: today stands out, and each day shows what's on, up to two things and then "+2". In the last week of a month it rolls on into the next one.
+2. **This week**, then **Later**: plans, bills due and time away, up to two months out. Something that repeats is listed once. Countdowns show from further off.
+3. ➕ Add event, ✏️ Change or remove, 🔎 Look ahead (private, a month at a time) and 📲 Add to my phone (a file for your own calendar app).
+
+What you add, change or remove is told in the living room, and Discord's own Events list keeps a copy of the next time each thing happens.
 
 ## A day
 
@@ -38,6 +48,7 @@ Looking something up is answered only to you. Anything that changes something fo
 |---|---|
 | 8 AM | Wilson says good morning with a real photo of himself, today's list, any note your partner left you, and where he went in his dream |
 | During the day | Tap chores off, tap Fed or Walked, add groceries when you think of them, tap Cooked after dinner, tap Thanks when your partner did something |
+| When plans change | Tap Add event or Change in the calendar room. An hour before anything with a time, you both get a reminder |
 | Evening | A quiet reminder if Wilson's dinner isn't logged. Stuck on dinner? ☰ More > Wilson picks dinner |
 | 9 PM | He curls up: what you got done together, what's on tomorrow, goodnight |
 | Sunday, 7 PM | The week in graphs, and a bonus for both if the house reached 400 points |
