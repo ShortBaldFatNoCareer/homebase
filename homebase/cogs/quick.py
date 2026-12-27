@@ -246,7 +246,7 @@ class AddButton(ui.GatedButton, template=r"hb:quick:add"):
 # key: (emoji, title, text). {home}, {dashboard}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
-              "• Tap **➕ Add** under the pinned welcome in {home} to put anything in.\n"
+              "• Tap **➕ Add** in {dashboard} to put anything in.\n"
               "• Look at {dashboard} to see today. Tap a ✅ when you've done something.\n"
               "• `/me` shows your points. `/undo` takes back a slip."),
     "chores": ("🧹", "Chores & points",
@@ -273,7 +273,7 @@ TOPICS = {
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
                "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
-               "• Dress him up with `/wilson shop`."),
+               "• Dress him up with **🛍️ Outfits**, on the same panel."),
     "store": ("🎁", "Store",
               "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"
               "• Your partner taps **Fulfilled** when it happens.\n"

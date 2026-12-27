@@ -127,7 +127,8 @@ async def join_house(interaction: discord.Interaction, person: discord.abc.User)
         log.warning("could not update channel access: %s", error)
         note = "\nI couldn't update channel access. Run /setup to fix that."
     bot.refresh_dashboard()
-    await interaction.followup.send(f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{note}")
+    look = f" Say hi to Wilson in {bot.where('home')}." if bot.home_channel("home") else ""
+    await interaction.followup.send(f"🏠 Welcome home, {discord.utils.escape_markdown(person.display_name)}!{look}{note}")
 
 
 class SetupView(ui.GatedView):
@@ -143,7 +144,8 @@ class SetupView(ui.GatedView):
     @discord.ui.button(label="Load starter chores & rewards", emoji="✨", style=discord.ButtonStyle.primary)
     async def load(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         bot: HomebaseBot = interaction.client
-        if not await bot.allowed(interaction):
+        if not bot.is_member(interaction.user.id):
+            await interaction.response.send_message("Tap 🏠 Join the house first, then load these.", ephemeral=True)
             return
         added_chores = chores.starter(bot.conn, bot.today())
         added_rewards = store.starter(bot.conn)
@@ -181,7 +183,7 @@ class Household(commands.Cog):
         await interaction.followup.send(
             "🏠 Your rooms are ready.\n"
             "1. Tap **Join the house**.\n"
-            "2. Pick your partner in the list.\n"
+            "2. Pick your partner in the list. Invite them to this server first.\n"
             "3. Load a few chores and rewards to start with.\n"
             f"Then head to {self.bot.where('home')}.",
             view=SetupView(timeout=86400), ephemeral=True)
@@ -199,7 +201,7 @@ class Household(commands.Cog):
         info = household.profile(self.bot.conn, user_id, today)
         embed = ui.embed(
             f"{info['name']}: level {info['level']}",
-            f"{_bar(info['into_level'], info['level_size'])} {info['into_level']}/{info['level_size']} XP\n"
+            f"{_bar(info['into_level'], info['level_size'])} {info['into_level']} of {info['level_size']} points to level {info['level'] + 1}\n"
             f"💰 {info['balance']} points to spend\n🔥 {info['streak']} day streak")
         embed.add_field(name="Achievements", value=ui.lines(info["achievements"], empty="Your first one is on the way."), inline=False)
         history = [f"{row['delta']:+d} {discord.utils.escape_markdown(row['note'])}" for row in info["history"]]

@@ -77,7 +77,7 @@ def day_lines(conn, day: date) -> list[str]:
         if times:  # one line per kind, latest three, so nothing gets cut off the dashboard
             shown = list(times.items())[-3:]
             parts.append(f"{emoji} {word} " + ", ".join(f"{clock_time(at)} ({' and '.join(who)})" for at, who in shown))
-    return parts or ["Not logged yet today"]
+    return parts or ["No meals, walks or grooming logged yet today"]
 
 
 def dinner_unlogged(conn, day: date) -> bool:

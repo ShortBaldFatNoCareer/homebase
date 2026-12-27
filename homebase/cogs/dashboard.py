@@ -50,6 +50,10 @@ def _agenda(conn, today: date) -> list[tuple[str, list[str], int]]:
     return [s for s in sections if s[1]]
 
 
+def together(people: list[dict[date, int]]) -> dict[date, int]:
+    return {day: sum(person[day] for person in people) for day in (people[0] if people else ())}
+
+
 def _points_lines(conn, today: date) -> list[str]:
     out = []
     for member in db.members(conn):
@@ -215,8 +219,9 @@ class Dashboard(commands.Cog):
         heading = "📊 Week in review" if final else "📊 This week so far"
         embed = ui.embed(f"{heading}: {start:%b} {start.day} to {end:%b} {end.day}",
                          ui.lines([*recap.lines(data, final), "", f"🐶 {wilson.line('recap', start.toordinal() // 7)}"], 4096))
-        series = {p["name"]: p["daily"] for p in data["people"]}
-        minutes = {p["name"]: fitness.weekly_minutes(bot.conn, p["user_id"], day) for p in data["people"]}
+        # one combined line of bars: side by side would read as a ranking
+        series = {"Together": together([p["daily"] for p in data["people"]])}
+        minutes = {"Together": together([fitness.weekly_minutes(bot.conn, p["user_id"], day) for p in data["people"]])}
         files = []
         try:
             files.append(await bot.render(charts.points_by_day, series, filename="points.png"))

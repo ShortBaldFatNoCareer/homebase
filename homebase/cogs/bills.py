@@ -106,7 +106,7 @@ class Bills(commands.Cog):
             if r["autopay"]:
                 text = f"🧾 {_name(r['name'])} autopays {when}. Confirm the amount (expected {bills.money(r['cents'])})."
             button = PaidButton(r["bill_id"], r["instance_id"], r["rev"])
-            if await self.bot.post("home", text, ping=[r["payer"]], view=ui.persistent(button)):
+            if await self.bot.post("home", text, ping=[r["payer"]], silent=False, view=ui.persistent(button)):
                 bills.mark_reminded(self.bot.conn, r)
             else:
                 failed = True

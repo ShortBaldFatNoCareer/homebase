@@ -36,7 +36,7 @@ def test_mood_thresholds(conn, now, earned, key, next_at):
 
 def test_summary_and_vacation(conn, now):
     give(conn, now, 86)
-    assert wilson.summary(conn, now.date()) == ["🐶 **Wilson: Happy** · 34 more points today for Zoomies!", "Not logged yet today"]
+    assert wilson.summary(conn, now.date()) == ["🐶 **Wilson: Happy** · Next mood: Zoomies, 34 points away", "No meals, walks or grooming logged yet today"]
     day = now.date().isoformat()
     conn.execute("INSERT INTO away(user_id,start,end) VALUES(NULL,?,?)", (day, day))
     mood = wilson.mood(conn, now.date())

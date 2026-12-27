@@ -30,4 +30,4 @@ def undo_last(conn, user_id: int, now: datetime) -> str:
     else:
         from . import projects
         projects.reopen_task(conn, int(item_id), now)
-    return f"↩️ Undid {row['note'] or 'that one'}."
+    return f"↩️ Undid: {row['note'] or 'that one'}."

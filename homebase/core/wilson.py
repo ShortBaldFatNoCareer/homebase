@@ -201,7 +201,7 @@ def summary(conn, today: date) -> list[str]:
     now = mood(conn, today)
     if now["next_at"] is not None:
         more = now["next_at"] - now["score"]
-        tail = f"{more} more point{'' if more == 1 else 's'} today for {now['next_label']}"
+        tail = f"Next mood: {now['next_label'].rstrip('!')}, {more} point{'' if more == 1 else 's'} away"
     elif now["key"] == "zoomies":
         tail = "Running laps of pure joy"
     else:

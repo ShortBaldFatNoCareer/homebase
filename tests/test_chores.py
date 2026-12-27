@@ -176,6 +176,8 @@ def test_summary_collapses_overdue(conn):
 def test_starter_only_when_empty(conn):
     assert chores.starter(conn, TODAY) == 11
     assert chores.starter(conn, TODAY) == 0
+    due = {c["name"]: (c["due"] - TODAY).days for c in chores.listing(conn, TODAY)}
+    assert (due["Dishes"], due["Trash"], due["Change sheets"]) == (0, 1, 7)  # TODAY is a Wednesday
 
 
 def test_undo_last_picks_latest_and_dispatches(conn, now, monkeypatch):

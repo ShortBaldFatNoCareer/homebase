@@ -396,7 +396,7 @@ def test_setup_join_and_the_starter_button(run):
         setup = await fake.command(ANN, "setup")
         assert setup.ephemeral and len(fake.channels) == 5
         early = await fake.click(ANN, setup.messages[-1], "starter")
-        assert "private household bot" in early.text and early.ephemeral
+        assert "Join the house first" in early.text and early.ephemeral
         await fake.command(ANN, "join")
         added = await fake.command(ANN, "join", partner=BEN)
         assert "Welcome home, Ben" in added.text
@@ -481,7 +481,7 @@ def test_store_buy_fulfil_decline_and_goal(run):
             value = fake.button(shop.messages[-1], 3)["options"][0]["value"]
             await fake.click(ANN, shop.messages[-1], 3, values=[value])
             bought = await fake.click(ANN, shop.messages[-1], "Buy")
-            assert "pending" in bought.text
+            assert "is yours" in bought.text
             return fake.in_channel("home")[-1]
 
         offer = await buy()
@@ -540,6 +540,7 @@ def test_bills_paid_and_reminders(run):
         net = next(m for text, m in reminders.items() if "Net" in text)
         paid = await fake.click(BEN, rent, "Paid")
         assert "paid" in paid.text
+        assert not rent["flags"] & 4096 and not net["flags"] & 4096  # bills always buzz, payer or not
         await fake.click(BEN, paid.messages[-1], "Undo")
         opened = await fake.click(ANN, net, "Paid")
         assert "60.00" in (await fake.submit(ANN, opened, "61")).text.replace("61.00", "60.00")
@@ -677,7 +678,7 @@ def test_setup_and_add_menu_need_no_commands(run):
     async def scenario(bot, fake):
         setup = await fake.command(ANN, "setup")
         panel = setup.messages[-1]
-        assert "private household bot" in (await fake.click(ANN, panel, "starter")).text
+        assert "Join the house first" in (await fake.click(ANN, panel, "starter")).text
         await fake.click(ANN, panel, "Join the house")
         await fake.click(ANN, panel, 5, values=[str(BEN)])
         assert [m["user_id"] for m in db.members(bot.conn)] == [ANN, BEN]
@@ -771,6 +772,14 @@ def test_wilson_care_panel_and_dinner_nudge(run):
         assert "Ann and Ben walked Wilson. +5 pts each" in walk["content"]
         await fake.click(BEN, walk, "Undo")
         assert "undid Wilson's walk" in walk["content"]
+        assert walk["flags"] & 4096  # nobody is pinged, so no phone buzzes
+        for _ in range(3):
+            later(minutes=1)
+            await fake.click(ANN, panel, "Walked")
+        posts = len(fake.in_channel("home"))
+        later(minutes=1)
+        await fake.click(ANN, panel, "Walked")  # past the paid walks
+        assert "No extra points" in panel["content"] and len(fake.in_channel("home")) == posts
         for label in ("Walked", "Groomed", "Pet"):
             later(minutes=1)
             await fake.click(ANN, panel, label)
@@ -781,7 +790,7 @@ def test_wilson_care_panel_and_dinner_nudge(run):
         await fake.click(ANN, panel, 3, values=["crown"])
         assert panel["attachments"][0]["filename"] == "preview.png" and "to go" in panel["content"]
         assert not any(i.get("label") == "Buy" for row in panel["components"] for i in row["components"])
-        await fake.click(ANN, panel, "Never mind")
+        await fake.click(ANN, panel, "Back")
         assert panel["embeds"] and fake.button(panel, "Fed")
         await fake.command(ANN, "undo")
 
