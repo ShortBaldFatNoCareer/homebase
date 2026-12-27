@@ -70,3 +70,5 @@ Backups: daily `sqlite3` online backup kept for 14 days.
     Editing is for the whole series, starting from the next occurrence, and changes only the boxes someone typed in. A reminder belongs to a time, so moving an event
     sends a new one and renaming it doesn't.
 17. **New rooms**: when an update brings a room, a house that is already set up gets it the next time the bot starts. A room someone deleted comes back only with `/setup`.
+18. **Pictures are for moments**: a level, a badge, a goal reached, the day's last chore, bedtime, the week in review, someone joining, a pet and a treat. Everyday posts stay
+    text, so #home is quick to read. Only a few of the pictures move.

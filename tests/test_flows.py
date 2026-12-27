@@ -21,7 +21,7 @@ from homebase.cogs.chores import PickButton
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import (away, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects,
+from homebase.core import (achievements, away, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects,
                            store)
 
 from .conftest import ANN, BEN, TZ
@@ -982,7 +982,7 @@ def test_more_menu_looks_things_up_privately(run):
 
         assert "Ann: level 1" in (await tap("My points")).text
         week = await tap("This week")
-        assert "This week so far" in week.text and len(week.messages[-1]["attachments"]) == 2
+        assert "This week so far" in week.text and len(week.messages[-1]["attachments"]) == 3
         assert "No chores yet" in (await tap("All chores")).text
         for n in range(14):
             chores.add(bot.conn, f"Chore {n}", 5, "once", bot.today())
@@ -1553,6 +1553,56 @@ def test_pick_for_me_offers_one_chore_and_pays_like_any_other(run):
     run(scenario)
 
 
+# ---- pictures for the moments that deserve one
+def test_every_picture_for_a_moment_is_there():
+    names = [path for path, _ in ui.ART.values()] + [f"badges/{code}.png" for code in achievements.ACHIEVEMENTS]
+    assert [name for name in names if not (ui.ASSETS / name).is_file()] == []
+
+
+def test_special_moments_come_with_a_picture(run):
+    async def scenario(bot, fake):
+        await household(fake)
+
+        def pictures(message):
+            return [a["filename"] for a in message["attachments"]]
+
+        def home(words):
+            return next(m for m in reversed(fake.in_channel("home")) if words in m["content"])
+
+        for name, day in (("Dishes", 0), ("Trash", 0), ("Windows", 5)):
+            chores.add(bot.conn, name, 50, "once", bot.today() + timedelta(days=day))
+
+        async def do(name):
+            await fake.command(ANN, "chore done", chore=(await fake.suggest(ANN, "chore done", "chore", name))[0]["value"])
+            return home(f"did **{name}**")
+
+        assert pictures(await do("Dishes")) == []
+        assert pictures(home("First chore")) == ["first_chore.png"]
+        last = await do("Trash")
+        assert pictures(last) == ["allclear.png"] and "last one for today" in last["content"]
+        assert pictures(home("reached level 2")) == ["celebrate.gif"]
+        await fake.click(BEN, last, "We did it together")
+        assert pictures(last) == ["allclear.png"] and "last one for today" in last["content"]
+        await fake.click(BEN, last, "Undo")
+        assert pictures(last) == [] and "undid" in last["content"]
+        await do("Trash")
+        assert pictures(await do("Windows")) == []  # it wasn't due, so the day was done already
+
+        assert pictures((await fake.command(ANN, "wilson pet")).messages[-1]) == ["pet.gif"]
+        await fake.command(ANN, "wilson treat")
+        assert pictures(home("gave Wilson a treat")) == ["zoomies.gif"]
+        panel = (await fake.click(ANN, await redraw(bot, fake), "Wilson")).messages[-1]
+        await fake.click(ANN, panel, "Pet")
+        assert pictures(panel) == ["pet.gif"] and panel["embeds"][0]["image"]["url"] == "attachment://pet.gif"
+
+        store.create_goal(bot.conn, "Weekend", 20, bot.now())
+        assert pictures((await fake.command(ANN, "store goal_add", amount=10)).messages[-1]) == []
+        assert pictures((await fake.command(ANN, "store goal_add", amount=10)).messages[-1]) == ["goal.png"]
+        assert pictures(home("Goal reached")) == ["goal.png"]
+
+    run(scenario)
+
+
 # ---- the calendar room
 
 async def calendar(bot, fake):
@@ -1837,7 +1887,8 @@ def test_joining_from_a_board_room_leaves_nothing_there(run):
         for name, press in (("calendar", {}), ("dashboard", {"values": [str(BEN)]})):
             setup = await fake.command(ANN, "setup", channel=int(db.get_setting(bot.conn, f"channel:{name}")))
             await fake.click(ANN, setup.messages[-1], 5 if press else "Join the house", **press)  # 5 is a people picker
-            assert "Welcome home" in fake.in_channel("home")[-1]["content"]
+            hello = fake.in_channel("home")[-1]
+            assert "Welcome home" in hello["content"] and hello["attachments"][0]["filename"] == "wag.gif"
             assert not [m for m in fake.in_channel(name) if "Welcome home" in m.get("content", "") and not m["flags"] & 64]
         assert len(db.members(bot.conn)) == 2
 

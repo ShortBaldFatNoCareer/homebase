@@ -74,11 +74,14 @@ async def show_scrapbook(interaction: discord.Interaction) -> None:
     await interaction.edit_original_response(content=None, embed=embed, attachments=[file], view=view)
 
 
-async def show_panel(interaction: discord.Interaction, note: str | None = None) -> None:
-    """Redraw the message that was clicked as Wilson's panel."""
+async def show_panel(interaction: discord.Interaction, note: str | None = None, picture: str | None = None) -> None:
+    """Redraw the message that was clicked as Wilson's panel, with another picture of him for a moment if asked."""
     if not interaction.response.is_done():
         await interaction.response.defer()
     embed, file = wilson_embed(interaction.client)
+    if picture:
+        file = ui.art(picture)
+        embed.set_image(url=f"attachment://{file.filename}")
     await interaction.edit_original_response(content=note, embed=embed, attachments=[file], view=Panel())
 
 
@@ -127,11 +130,12 @@ async def treat(interaction: discord.Interaction, *, panel: bool = False) -> Non
     else:
         await say(interaction, f"{note}\n{wilson.summary(bot.conn, bot.today())[0]}")
     name = escape_markdown(db.member_name(bot.conn, user_id))
-    await bot.post("home", f"🦴 {name} gave Wilson a treat. {wilson.line('treat', _seed(bot))}")
+    await bot.post("home", f"🦴 {name} gave Wilson a treat. {wilson.line('treat', _seed(bot))}", file=ui.art("zoomies"))
 
 
 async def pet(interaction: discord.Interaction) -> None:
-    await say(interaction, f"🐾 {wilson.line('pet', _seed(interaction.client))}")
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    await say(interaction, f"🐾 {wilson.line('pet', _seed(interaction.client))}", file=ui.art("pet"))
 
 
 class WilsonButton(ui.GatedButton, template=r"hb:wilson:panel"):
@@ -223,7 +227,7 @@ class Panel(ui.GatedView):
 
     @discord.ui.button(label="Pet", emoji="🐾", row=1)
     async def stroke(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await show_panel(interaction, f"🐾 {wilson.line('pet', _seed(interaction.client))}")
+        await show_panel(interaction, f"🐾 {wilson.line('pet', _seed(interaction.client))}", "pet")
 
     @discord.ui.button(label="Outfits", emoji="🛍️", row=1)
     async def outfits(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:

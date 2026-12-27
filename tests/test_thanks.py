@@ -19,5 +19,5 @@ def test_ten_thanks_is_an_achievement_for_the_one_saying_it(conn, now):
         thanks.record(conn, message, ANN, now)
     assert achievements.check(conn, ANN, now.date()) == []
     thanks.record(conn, 9, ANN, now)
-    assert achievements.check(conn, ANN, now.date()) == [achievements.ACHIEVEMENTS["thanks10"]]
+    assert achievements.check(conn, ANN, now.date()) == ["thanks10"]
     assert achievements.check(conn, ANN, now.date()) == [] == achievements.check(conn, BEN, now.date())

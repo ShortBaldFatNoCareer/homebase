@@ -272,7 +272,8 @@ class Dashboard(commands.Cog):
         # one combined line of bars: side by side would read as a ranking
         series = {"Together": together([p["daily"] for p in data["people"]])}
         minutes = {"Together": together([fitness.weekly_minutes(bot.conn, p["user_id"], day) for p in data["people"]])}
-        files = []
+        embed.set_thumbnail(url="attachment://recap.png")
+        files = [ui.art("recap")]
         try:
             files.append(await bot.render(charts.points_by_day, series, filename="points.png"))
             files.append(await bot.render(charts.workout_minutes, minutes, filename="workouts.png"))

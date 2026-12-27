@@ -146,7 +146,7 @@ async def add_to_goal(interaction: discord.Interaction, amount: int, goal_id: in
     if reached:
         text += " You made it! 🎉"
     bot.refresh_dashboard()
-    await ui.tell_both(interaction, text)
+    await ui.tell_both(interaction, text, picture="goal" if reached else None)
     if reached:
         for user_id in store.contributors(bot.conn, goal["id"]):
             await announce(bot, user_id)

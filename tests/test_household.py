@@ -35,8 +35,7 @@ def test_achievements_once_and_undone_chores_do_not_count(conn, now):
     assert achievements.check(conn, ANN, today) == []
     for back in range(7):
         points.earn(conn, ANN, 0, "chore", f"c{back}", "", now - timedelta(days=back))
-    titles = [t for t, _ in achievements.check(conn, ANN, today)]
-    assert titles == ["🧹 First chore", "🔥 One week streak"]
+    assert achievements.check(conn, ANN, today) == ["first_chore", "streak7"]
     assert achievements.check(conn, ANN, today) == []
 
 

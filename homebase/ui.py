@@ -2,6 +2,7 @@
 import logging
 from collections.abc import Callable
 from datetime import date, timedelta
+from pathlib import Path
 
 import discord
 from discord import app_commands
@@ -14,6 +15,26 @@ log = logging.getLogger("homebase")
 
 COLOR = discord.Color(0x5B8DEF)
 FORMAT = "v2"  # the dashboard was an embed before this; a message can't change over, so the old one is replaced
+
+
+ASSETS = Path(__file__).parent / "assets"
+ART = {  # name -> (file, what it shows). For the moments that deserve one, so that they stay special.
+    "allclear": ("scenes/allclear.png", "Wilson resting on a picnic blanket"),
+    "goal": ("scenes/goal.png", "Wilson on a hilltop with a paw print flag"),
+    "night": ("scenes/night.png", "Wilson asleep under his blanket"),
+    "recap": ("scenes/recap.png", "Wilson showing a chart"),
+    "welcome": ("scenes/welcome.png", "Wilson waving at the front door"),
+    "celebrate": ("animated/celebrate.gif", "Wilson jumping for joy"),
+    "pet": ("animated/pet.gif", "Wilson being petted"),
+    "wag": ("animated/wag.gif", "Wilson wagging his tail"),
+    "zoomies": ("animated/zoomies.gif", "Wilson running in circles"),
+}
+
+
+def art(name: str) -> discord.File:
+    """A new file each time, because sending one uses it up."""
+    path, shows = ART[name]
+    return discord.File(ASSETS / path, description=shows)
 
 
 class GatedButton(discord.ui.DynamicItem[discord.ui.Button], template=r"hb:unused"):
@@ -122,19 +143,25 @@ def on_board(interaction: discord.Interaction) -> bool:
     return interaction.channel_id in [room.id for name in BOARDS if (room := interaction.client.home_channel(name))]
 
 
-async def tell_both(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None) -> None:
+async def tell_both(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None,
+                    picture: str | None = None) -> None:
     """Reply where both people see it: right here, or in #home from a room where only its one living message may stay."""
     bot = interaction.client
-    extra = {"view": view} if view else {}
+
+    def extra() -> dict:
+        return {**({"view": view} if view else {}), **({"file": art(picture)} if picture else {})}
+
     if not on_board(interaction):
-        await say(interaction, text, ephemeral=False, **extra)
+        if picture and not interaction.response.is_done():
+            await interaction.response.defer(thinking=True)
+        await say(interaction, text, ephemeral=False, **extra())
         return
     if not interaction.response.is_done():
         await interaction.response.defer(ephemeral=True, thinking=True)
-    if await bot.post("home", text, **extra):
+    if await bot.post("home", text, **extra()):
         await say(interaction, f"Done, it's in {bot.where('home')}.")
     else:
-        await say(interaction, text, **extra)
+        await say(interaction, text, **extra())
 
 
 class GatedView(discord.ui.View):
