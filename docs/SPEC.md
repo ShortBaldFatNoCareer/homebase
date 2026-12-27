@@ -96,8 +96,9 @@ Backups: daily `sqlite3` online backup kept for 14 days.
       Changing a plan keeps your place in it, and a new plan starts at its first day. A missed day simply waits: nobody is told and nothing is lost.
     - A planned workout is logged by the same rules as any other, so it pays the same and has the same caps (3).
     - Both people see the name of the day, unless its owner keeps the plan private: then it is stored as "Workout", so that no post, undo or recap can name it.
+      Turning that on renames the ones already logged too. Nothing shows as planned while someone is away.
       Exercises, the weights lifted, personal bests, calories and protein are self-only like body weight (4).
     - Food earns nothing and has no targets, totals, streaks or reminders, so that it never turns into a score. It is private until its owner shares it,
       which is asked once. Then the room shows what they had that day and their water. It is never posted, pinged about, or in the digest, tuck-in or recap.
-    - Calories and protein are off until someone turns them on for themselves, and aren't kept while they're off.
+    - Calories and protein are off until someone turns them on for themselves, and aren't asked for while they're off. Earlier ones stay, hidden, until the food log is deleted.
     - The plans to start from are gentle and general, and a new plan always comes with a line that says they aren't medical advice.

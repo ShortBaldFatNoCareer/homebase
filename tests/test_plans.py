@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 
-from homebase.core import clock, db, evening, fitness, plans, points, prefs, recap, undo
+from homebase.core import away, clock, db, evening, fitness, plans, points, prefs, recap, undo
 from homebase.core.errors import UserError
 from homebase.core.plans import Exercise, Lift
 
@@ -165,7 +165,7 @@ def test_the_days_take_turns_through_undo_edits_and_a_new_plan(conn, now):
     do(conn, now + DAY, index=2)
     assert at(conn, now).index == 0
     plans.edit(conn, ANN, "Mine", "Push\nPush-up 3x8\n\nLegs\nWalk 20 min")
-    assert at(conn, now).index == 1  # two days now, and it still finds one of them
+    assert at(conn, now).index == 0  # the last day is gone, so the first one is next
     start(conn, "Only\nWalk 20 min")
     assert at(conn, now).index == 0
     do(conn, now + DAY)
@@ -258,7 +258,7 @@ def test_personal_bests_and_trends(conn, now):
 
 def test_an_estimate_of_the_minutes():
     day = plans.parse("A\nSquat 3x8-12\nPlank 3x30s\nWalk 20 min\n\nB\nSquat 1x5\n\nC\nWalk 10x300 min")
-    assert [plans.estimate(d) for d in day] == [32, 10, 600]
+    assert [plans.estimate(d) for d in day] == [32, 3, 600]
 
 
 def test_a_hidden_plan_leaves_no_name_behind(conn, now):
@@ -273,3 +273,50 @@ def test_a_hidden_plan_leaves_no_name_behind(conn, now):
     assert fitness.summary(conn, now.date()) == ["💪 Ann: 1 of 3 workout days this week"]
     prefs.change(conn, ANN, share_plan=True)
     assert plans.shared_today(conn, ANN, now.date()).done == "Workout"
+    start(conn, "Shown day\nWalk 20 min")
+    do(conn, now + DAY)
+    prefs.change(conn, ANN, share_plan=False)
+    assert undo.undo_last(conn, ANN, now + DAY) == "↩️ Undid Workout, 30 min."
+
+
+@pytest.mark.parametrize("title", ["Full body 45 min:", "Push - 45 min:", "Squat 3x8 -", "• Walk 20 min,"])
+def test_a_title_that_would_read_as_an_exercise_later_is_refused(conn, title):
+    with pytest.raises(UserError, match="starts with its name"):
+        start(conn, f"{title}\nSquat 3x8-12")
+    assert plans.get(conn, ANN) is None
+
+
+def test_whatever_is_saved_can_be_read_again(conn):
+    rng, bits, kept = random.Random(5), ["Push", "Day 1", "45", "min", ":", " ", " ", "-", "3x8", "–", ",", "x", "s", "to", "•"], 0
+    for _ in range(4000):
+        try:
+            plans.save(conn, ANN, "", "".join(rng.choices(bits, k=6)) + "\nSquat 3x8", (0,))
+        except UserError:
+            continue
+        kept += plans.get(conn, ANN) is not None
+    assert kept > 100
+
+
+def test_a_time_with_a_colon_is_refused_not_misread():
+    day, = plans.parse("A\nPlank 2x30-60s\nJog 20 min\nBlock: 2 3x8")
+    for text in ("Plank: 1:30, 1:15", "Jog: 22:30", "Carry: 25 lb x 1:30"):
+        with pytest.raises(UserError, match="can't read"):
+            plans.parse_log(text, day)
+    assert plans.parse_log("Block: 2: 8, 8", day) == (Lift("Block: 2", (8, 8)),)
+
+
+def test_nothing_is_planned_in_shared_places_while_away(conn, now):
+    start(conn, weekdays=(2,))
+    away.add(conn, ANN, now.date(), now.date(), now.date())
+    assert fitness.summary(conn, now.date()) == [] and plans.shared_today(conn, ANN, now.date()) is None
+    assert at(conn, now).due  # their own card still opens
+
+
+def test_an_old_card_is_refused_even_when_an_id_is_used_again(conn, now):
+    start(conn)
+    do(conn, now)
+    old = at(conn, now)
+    fitness.undo_last(conn, ANN, now)
+    do(conn, now + timedelta(minutes=1), index=1)
+    with pytest.raises(UserError, match="logged already"):
+        plans.log_planned(conn, ANN, old, 1, 30, (), "", now + timedelta(minutes=2))

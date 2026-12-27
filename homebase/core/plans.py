@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from . import clock, db, fitness, prefs
+from . import away, clock, db, fitness, prefs
 from .errors import UserError
 
 UNITS = {"reps": (100, ""), "sec": (600, "s"), "min": (300, " min")}  # the most in one set, and how it's written
@@ -59,7 +59,7 @@ class Plan:
 class Today:
     """Where someone is in their plan."""
     plan: Plan
-    last: int | None  # their newest workout from this plan
+    last: tuple[int, str] | None  # their newest workout from this plan, with its time because ids are used again
     index: int  # the day that comes after it
     done: str | None  # what they did from a plan today, in the words both people saw
     due: bool  # planned for today and not done yet
@@ -124,7 +124,8 @@ def parse(text: str) -> tuple[Day, ...]:
         raise UserError(f"A plan has 1 to {MOST_DAYS} days, with a blank line between them.")
     days = []
     for title, *rest in blocks:
-        if _exercise(title):
+        name = _name(title, title)
+        if _exercise(title) or _exercise(name):  # kept without the colon it ends with, and that has to read as a name too
             raise UserError(f'Each day starts with its name. Put a line like "Full body A" above {_quote(title)}.')
         if not 1 <= len(rest) <= MOST_EXERCISES:
             raise UserError(f'{_quote(title)} needs 1 to {MOST_EXERCISES} exercises under it, one on each line, like "Squat 3x8-12".')
@@ -134,7 +135,7 @@ def parse(text: str) -> tuple[Day, ...]:
                 raise UserError(f'I can\'t read {_quote(line)}. Write it like "Squat 3x8-12", "Plank 3x30s" or "Walk 20 min".')
             exercises.append(exercise)
         _once([e.name for e in exercises])
-        days.append(Day(_name(title, title), tuple(exercises)))
+        days.append(Day(name, tuple(exercises)))
     return tuple(days)
 
 
@@ -157,7 +158,8 @@ def parse_log(text: str, day: Day | None = None) -> tuple[Lift, ...]:
         weight = _WEIGHT.fullmatch(done.strip())
         sets = [_COUNT.fullmatch(part.strip()) for part in (weight[2] if weight else done).split(",") if part.strip()]
         said = {_unit(count[2]) for count in sets if count and count[2]}
-        if not colon or not sets or not all(sets) or len(said) > 1:
+        clock_time = ":" in before and before[-1:].isdigit() and before.strip().casefold() not in units  # 1:30 was cut in two
+        if not colon or not sets or not all(sets) or len(said) > 1 or clock_time:
             raise UserError(f'I can\'t read {_quote(line)}. Write it like "Push-up: 10, 10, 8", "Goblet squat: 25 lb x 10, 10, 10", "Plank: 30s, 30s" or "Walk: 20 min".')
         name, counts = _name(before, line), tuple(int(count[1]) for count in sets)
         unit = said.pop() if said else units.get(name.casefold(), "reps")
@@ -234,17 +236,18 @@ def today(conn, user_id: int, day: date) -> Today | None:
     plan = get(conn, user_id)
     if plan is None:
         return None
-    last = conn.execute("SELECT id, plan_day FROM workouts WHERE user_id=? AND plan_id=? ORDER BY id DESC LIMIT 1", (user_id, plan.id)).fetchone()
+    last = conn.execute("SELECT id, created_at, plan_day FROM workouts WHERE user_id=? AND plan_id=? ORDER BY id DESC LIMIT 1", (user_id, plan.id)).fetchone()
     done = conn.execute("SELECT kind FROM workouts WHERE user_id=? AND plan_id IS NOT NULL AND local_date=? ORDER BY id DESC LIMIT 1",
                         (user_id, day.isoformat())).fetchone()
     due = done is None and day.weekday() in plan.weekdays
     on = next(d for d in (day + timedelta(days=i) for i in range(not due, 8)) if d.weekday() in plan.weekdays)
-    return Today(plan, last and last["id"], (last["plan_day"] + 1) % len(plan.days) if last else 0, done and done["kind"], due, on)
+    index = last["plan_day"] + 1 if last else 0
+    return Today(plan, last and (last["id"], last["created_at"]), index if index < len(plan.days) else 0, done and done["kind"], due, on)
 
 
 def shared_today(conn, user_id: int, day: date) -> Today | None:
-    """today() for the places both people see."""
-    return today(conn, user_id, day) if prefs.get(conn, user_id).share_plan else None
+    """today() for the places both people see. Nothing is planned for someone who is away."""
+    return today(conn, user_id, day) if prefs.get(conn, user_id).share_plan and not away.is_away(conn, user_id, day) else None
 
 
 # ---- doing it
@@ -281,7 +284,7 @@ def hint(exercise: Exercise, before: Lift | None) -> str:
 def estimate(day: Day) -> int:
     """About how many minutes a day takes."""
     total = sum(e.sets * SET_MINUTES.get(e.unit, e.high) for e in day.exercises)
-    return min(600, max(10, math.ceil(total)))
+    return min(600, max(1, math.ceil(total)))
 
 
 def log_planned(conn, user_id: int, drawn: Today, index: int, minutes: int, lifts: tuple[Lift, ...], note: str, now: datetime) -> dict:

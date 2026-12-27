@@ -2804,7 +2804,7 @@ def test_a_plan_is_written_changed_swapped_and_removed(run):
         for label in ("Change", "Days"):
             gone = await fake.click(BEN, stale, label)
             assert gone.ephemeral and "don't have a plan" in gone.text
-        assert fitness.week_count(bot.conn, BEN, bot.today()) == 1
+        assert [r["user_id"] for r in bot.conn.execute("SELECT user_id FROM workouts")] == [BEN]
         assert not any("plan" in m["content"] for m in fake.in_channel("home")[1:])  # nobody is told
 
     run(scenario)

@@ -34,9 +34,12 @@ def workout_card(bot, user_id: int, index: int | None = None) -> dict:
         rows += [("✅ You did one today, nice." if now.done else "😌 Today is a rest day.")
                  + f" This one is next, {_on(now.on, today)}. You can still do it now if you like.", ""]
     day = now.plan.days[index]
-    for exercise in day.exercises:
+    lifts = plans.suggest(conn, user_id, day)
+    for exercise, lift in zip(day.exercises, lifts):
         before = plans.last(conn, user_id, exercise)
         row = f"**{esc(exercise.name)}** {plans.goal(exercise)}" + (f" · last time {plans.numbers(before)}" if before else "")
+        if before and before.counts != lift.counts:
+            row += f" · ✅ logs {plans.numbers(lift)}"
         if hint := plans.hint(exercise, before):
             row += f"\n-# 💡 {hint}"
         rows.append(row)
@@ -44,7 +47,7 @@ def workout_card(bot, user_id: int, index: int | None = None) -> dict:
     embed = ui.embed(f"💪 {esc(day.name)}", ui.lines(rows, 4096))
     embed.set_footer(text=f"About {minutes} minutes. ✅ logs last time's numbers, or the low end of the plan the first time. "
                           "✏️ is for other numbers, or to add a weight, like Goblet squat: 25 lb x 10, 10, 10")
-    return {"embed": embed, "view": WorkoutCard(now, index, minutes, plans.suggest(conn, user_id, day))}
+    return {"embed": embed, "view": WorkoutCard(now, index, minutes, lifts)}
 
 
 async def open_workout(interaction: discord.Interaction) -> None:
@@ -148,7 +151,7 @@ async def _save_change(interaction: discord.Interaction, name: str, body: str) -
     bot, user_id = interaction.client, interaction.user.id
     plans.edit(bot.conn, user_id, name, body)
     bot.refresh_dashboard()
-    await interaction.response.edit_message(**plan_card(bot, user_id, "Saved. You're still at the same place in it."))
+    await interaction.response.edit_message(**plan_card(bot, user_id, f"Saved. Next up: **{esc(plans.today(bot.conn, user_id, bot.today()).day.name)}**."))
 
 
 async def ask_days(interaction: discord.Interaction, content: str, embed: discord.Embed, weekdays: tuple[int, ...], label: str,
@@ -343,7 +346,7 @@ def share_card(bot, user_id: int) -> dict:
             "💪 **Plan**: " + ("you both see which day is up, never your exercises or weights." if mine.share_plan else
                                "only you see it. A planned workout is posted as Workout."),
             "🍎 **Food**: " + ("you both see what you had today and your water." if mine.share_food else "only you see it."),
-            "🔢 **Calories and protein**: " + ("on. Only you ever see them." if mine.numbers else "off, so I don't ask or keep them."),
+            "🔢 **Calories and protein**: " + ("on. Only you ever see them." if mine.numbers else "off, so I don't ask. Any you added before are kept, but hidden."),
             "-# Whoever runs the bot's computer can read its database file, and all of this is in it."]
     return {"content": "\n".join(rows), "view": ShareView(mine)}
 
