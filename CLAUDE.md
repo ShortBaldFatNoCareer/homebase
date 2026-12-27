@@ -25,6 +25,15 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - Wilson is a small black and white dog with a white blaze, long black ears, a pale scruffy muzzle, a feathery white tail and a bandana for every season.
   He is never sad, hungry, sick or disappointed. On a slow day he naps.
 
+## Development workflow: pstack
+For every change to code or tests, follow [pstack](https://github.com/cursor/plugins/tree/main/pstack)'s `poteto-mode` without being asked. Skip it for questions and docs-only edits.
+1. Cloud sessions start without it, so run this from the repo root first. It is safe to repeat:
+   `claude plugin marketplace add cursor/plugins && claude plugin install pstack@cursor-plugins --scope project`
+2. Read `~/.claude/plugins/cache/cursor-plugins/pstack/<newest version>/skills/poteto-mode/SKILL.md` and the Claude Code adapter it links to, then follow the playbook that fits. Read the files: the `Skill` tool refuses most pstack skills.
+3. If the `pstack:` agents are not loaded yet, use a `general-purpose` agent and tell it to read the matching file in pstack's `agents/` folder.
+
+The person's instructions and this file win over pstack, including on when to ask first, how PRs merge and what stays private.
+
 ## Working here
 - `pip install -r requirements-dev.txt`, then `python -m pytest -q`. `tests/test_flows.py` drives real discord.py against a fake Discord: add each new flow there.
 - Branch, open a PR, wait for checks (tests on Python 3.11 and 3.13, plus the Docker build), then squash-merge. Never push straight to `main`.
