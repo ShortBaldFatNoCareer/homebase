@@ -107,10 +107,17 @@ def dashboard_view(conn, today: date) -> discord.ui.View:
     return ui.persistent(*buttons, *daily, *extras)
 
 
+def new_bandana(conn, today: date) -> str:
+    code = wilson.bandana_for(today)
+    if not wilson.follows_seasons(conn) or code == wilson.bandana_for(today - timedelta(days=1)):
+        return ""
+    return f"\n🧣 Fresh bandana day: he's wearing his {wilson.BANDANAS[code]}."
+
+
 def digest_embed(conn, today: date) -> discord.Embed:
     sections = _agenda(conn, today)
     embed = ui.embed(f"☀️ Good morning! {today:%A, %B} {today.day}",
-                     wilson.line("morning", today.toordinal()) + ("" if sections else "\nNothing on the agenda today. Enjoy it."))
+                     wilson.line("morning", today.toordinal()) + new_bandana(conn, today) + ("" if sections else "\nNothing on the agenda today. Enjoy it."))
     for heading, rows, budget in sections:
         embed.add_field(name=heading, value=ui.lines(rows, budget), inline=False)
     embed.set_thumbnail(url="attachment://wilson.png")

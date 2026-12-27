@@ -13,7 +13,7 @@ esc = discord.utils.escape_markdown
 
 
 def _picture(bot, mood: str) -> discord.File:
-    return discord.File(wilson.picture(mood, wilson.wearing(bot.conn)), filename="wilson.png")
+    return discord.File(wilson.picture(mood, wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
 
 
 async def send(interaction: discord.Interaction, text: str, tomorrow: bool) -> None:

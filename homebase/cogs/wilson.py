@@ -20,7 +20,7 @@ def _seed(bot: HomebaseBot) -> int:
 
 def wilson_file(bot: HomebaseBot) -> discord.File:
     key = wilson.mood(bot.conn, bot.today())["key"]
-    return discord.File(wilson.picture(key, wilson.wearing(bot.conn)), filename="wilson.png")
+    return discord.File(wilson.picture(key, wilson.wearing(bot.conn, bot.today())), filename="wilson.png")
 
 
 def cheer(kind: str, seed: int) -> str:
@@ -31,7 +31,7 @@ def cheer(kind: str, seed: int) -> str:
 def wilson_embed(bot: HomebaseBot) -> tuple[discord.Embed, discord.File]:
     today = bot.today()
     mood = wilson.mood(bot.conn, today)
-    outfit = wilson.wearing(bot.conn)
+    outfit = wilson.wearing(bot.conn, bot.today())
     rows = [wilson.line(mood["key"], today.toordinal() + mood["score"]), "", *wilson.summary(bot.conn, today)]
     if mood["next_at"] is not None:
         filled = max(0, mood["score"]) * 10 // mood["next_at"]
@@ -198,7 +198,7 @@ class Panel(ui.GatedView):
         bot: HomebaseBot = interaction.client
         have = points.balance(bot.conn, interaction.user.id)
         await interaction.response.edit_message(content=f"🛍️ Wilson's wardrobe. You have {have} points.",
-                                                embeds=[], attachments=[], view=ShopView(bot.conn, panel=True))
+                                                embeds=[], attachments=[], view=ShopView(bot.conn, bot.today(), panel=True))
 
 
 class TreatButton(ui.GatedButton, template=r"hb:wilson:treat"):
@@ -227,13 +227,17 @@ class PetButton(ui.GatedButton, template=r"hb:wilson:pet"):
 
 
 class ShopView(ui.GatedView):
-    def __init__(self, conn, panel: bool = False):
+    def __init__(self, conn, today: date, panel: bool = False):
         super().__init__()
         self.panel = panel
         if not panel:
             self.remove_item(self.back)
-        have, on = wilson.owned(conn), wilson.wearing(conn)
-        options = [discord.SelectOption(label="Nothing", value="none", description="Just the fluff")]
+        have, seasons = wilson.owned(conn), wilson.follows_seasons(conn)
+        on = None if seasons else wilson.wearing(conn, today)
+        now = wilson.BANDANAS[wilson.bandana_for(today)]
+        options = [discord.SelectOption(label="Change with the seasons", value=wilson.SEASONS, emoji="📅",
+                                        description=f"{'On now' if seasons else 'Today'}: {now}"),
+                   discord.SelectOption(label="Nothing", value="none", description="Just the fluff")]
         for code, (name, cost) in wilson.OUTFITS.items():
             if code == on:
                 note = "Wearing now"
@@ -248,11 +252,13 @@ class ShopView(ui.GatedView):
     async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
         bot: HomebaseBot = interaction.client
         code = select.values[0]
-        if code == "none" or code in wilson.owned(bot.conn):
+        if code in ("none", wilson.SEASONS) or code in wilson.owned(bot.conn):
             wilson.wear(bot.conn, None if code == "none" else code)
             bot.refresh_dashboard()
-            text = "🐶 Wilson is back to just his fluff." if code == "none" else \
-                f"🐶 Wilson is wearing the {wilson.OUTFITS[code][0].lower()}."
+            on = wilson.wearing(bot.conn, bot.today())
+            text = f"🐶 Wilson is wearing the {wilson.OUTFITS[on][0]}." if on else "🐶 Wilson is back to just his fluff."
+            if code == wilson.SEASONS:
+                text += " He'll change it for each season and holiday."
             self.stop()
             if self.panel:
                 await show_panel(interaction, text)
@@ -312,7 +318,7 @@ class ConfirmView(ui.GatedView):
 
 
 class Wilson(commands.Cog):
-    group = app_commands.Group(name="wilson", description="The household's favourite Maltese")
+    group = app_commands.Group(name="wilson", description="The household's favourite dog")
 
     def __init__(self, bot: HomebaseBot):
         self.bot = bot
@@ -351,7 +357,7 @@ class Wilson(commands.Cog):
     async def shop(self, interaction: discord.Interaction) -> None:
         have = points.balance(self.bot.conn, interaction.user.id)
         await interaction.response.send_message(
-            f"🛍️ Wilson's wardrobe. You have {have} points.", view=ShopView(self.bot.conn), ephemeral=True)
+            f"🛍️ Wilson's wardrobe. You have {have} points.", view=ShopView(self.bot.conn, self.bot.today()), ephemeral=True)
 
 
 async def setup(bot: HomebaseBot) -> None:

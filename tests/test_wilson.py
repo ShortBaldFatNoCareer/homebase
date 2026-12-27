@@ -1,5 +1,5 @@
 import asyncio
-from datetime import timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -61,24 +61,38 @@ def test_treats_cost_points_boost_and_stop_at_two(conn, now):
 
 def test_outfits_are_household_owned_and_worn_one_at_a_time(conn, now):
     with pytest.raises(UserError):
-        wilson.buy_outfit(conn, "halloween", ANN, now)
-    assert wilson.owned(conn) == ["bandana"] and wilson.wearing(conn) == "bandana"
+        wilson.buy_outfit(conn, "party", ANN, now)
+    assert set(wilson.owned(conn)) == set(wilson.BANDANAS)
     give(conn, now, 500)
     give(conn, now, 500, BEN)
     with pytest.raises(UserError):
-        wilson.wear(conn, "halloween")
-    wilson.buy_outfit(conn, "halloween", ANN, now)
+        wilson.wear(conn, "party")
+    wilson.buy_outfit(conn, "party", ANN, now)
     with pytest.raises(UserError):
-        wilson.buy_outfit(conn, "halloween", BEN, now)
+        wilson.buy_outfit(conn, "party", BEN, now)
     with pytest.raises(UserError):
         wilson.buy_outfit(conn, "cape", BEN, now)
-    assert points.balance(conn, ANN) == 420 and points.balance(conn, BEN) == 500
+    assert points.balance(conn, ANN) == 250 and points.balance(conn, BEN) == 500
     wilson.buy_outfit(conn, "bowtie", BEN, now)
-    wilson.wear(conn, "halloween")
+    wilson.wear(conn, "party")
     wilson.wear(conn, "bowtie")
-    assert wilson.wearing(conn) == "bowtie" and wilson.owned(conn) == ["bandana", "halloween", "bowtie"]
+    assert wilson.wearing(conn, now.date()) == "bowtie" and {"party", "bowtie"} < set(wilson.owned(conn))
     wilson.wear(conn, None)
-    assert wilson.wearing(conn) is None
+    assert wilson.wearing(conn, now.date()) is None
+
+
+def test_bandanas_follow_the_calendar_until_someone_picks(conn, now):
+    days = {(1, 1): "newyear", (1, 13): "winter", (2, 14): "valentines", (2, 15): "winter", (3, 1): "spring", (3, 17): "stpatricks",
+            (3, 28): "easter", (3, 29): "spring", (6, 1): "summer", (7, 4): "july4", (7, 5): "summer", (9, 1): "fall",
+            (10, 1): "bandana", (10, 31): "halloween", (11, 1): "fall", (11, 25): "thanksgiving", (11, 26): "fall",
+            (12, 25): "christmas", (12, 31): "newyear"}
+    assert {day: wilson.bandana_for(date(2027, *day)) for day in days} == days
+    assert set(days.values()) == set(wilson.BANDANAS)
+    assert wilson.wearing(conn, now.date()) == "winter"
+    wilson.wear(conn, "halloween")
+    assert wilson.wearing(conn, now.date()) == "halloween"
+    wilson.wear(conn, wilson.SEASONS)
+    assert wilson.wearing(conn, now.date()) == "winter"
 
 
 def test_lines_and_pictures_are_complete():
@@ -104,7 +118,7 @@ def test_cog_loads_embed_and_buttons_round_trip(conn):
             again = await type(button).from_custom_id(None, button.item, match)
             assert again.item.custom_id == button.item.custom_id
         assert {c.name for c in bot.tree.get_command("wilson").commands} == {"see", "treat", "pet", "shop", "fed", "walked", "groomed"}
-        assert len(cog.ShopView(conn).pick.options) == len(wilson.OUTFITS) + 1
+        assert len(cog.ShopView(conn, date(2027, 1, 13)).pick.options) == len(wilson.OUTFITS) + 2 <= 25
         embed, file = cog.wilson_embed(bot)
         assert embed.image.url == "attachment://wilson.png" and file.filename == "wilson.png"
         file.close()

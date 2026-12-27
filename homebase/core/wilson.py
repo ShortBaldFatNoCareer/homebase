@@ -5,6 +5,8 @@ His moods only go from cosy to delighted. No wording here may suggest he is sad,
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from dateutil.easter import easter
+
 from . import away, care, clock, db, points
 from .errors import UserError
 
@@ -12,10 +14,17 @@ MOODS = (("sleepy", "Napping", 0), ("content", "Content", 20), ("happy", "Happy"
 TREAT_COST = 5
 TREATS_PER_DAY = 2
 TREAT_BOOST = 15
-OWN = "bandana"  # his real one, so he starts with it on
+# His own bandanas, one for each season and holiday. Free, and by default he changes with the calendar.
+BANDANAS = {
+    "winter": "Winter bandana", "newyear": "New Year bandana", "valentines": "Valentine's bandana",
+    "stpatricks": "St. Patrick's bandana", "spring": "Spring bandana", "easter": "Easter bandana",
+    "summer": "Summer bandana", "july4": "Fourth of July bandana", "fall": "Fall bandana",
+    "bandana": "Spiderweb bandana", "halloween": "Halloween bandana", "thanksgiving": "Thanksgiving bandana",
+    "christmas": "Christmas bandana",
+}
+SEASONS = "seasons"  # the wardrobe choice that follows the calendar
 OUTFITS = {
-    "bandana": ("Spiderweb bandana", 0),
-    "halloween": ("Halloween bandana", 80),
+    **{code: (name, 0) for code, name in BANDANAS.items()},
     "bowtie": ("Bow tie", 120),
     "sweater": ("Cosy sweater", 200),
     "party": ("Party hat", 250),
@@ -213,7 +222,7 @@ def give_treat(conn, user_id: int, now: datetime) -> int:
 
 
 def owned(conn) -> list[str]:
-    have = {OWN} | {row[0] for row in conn.execute("SELECT code FROM wilson_items")}
+    have = {*BANDANAS} | {row[0] for row in conn.execute("SELECT code FROM wilson_items")}
     return [code for code in OUTFITS if code in have]
 
 
@@ -236,16 +245,39 @@ def buy_outfit(conn, code: str, user_id: int, now: datetime) -> str:
 
 
 def wear(conn, code: str | None) -> None:
-    """Dress Wilson in something owned, or nothing with None."""
-    if code is not None:
+    """Dress Wilson in something owned, SEASONS to follow the calendar, or nothing with None."""
+    if code not in (None, SEASONS):
         name, _ = _outfit(code)
         if code not in owned(conn):
             raise UserError(f"Wilson doesn't have the {name.lower()} yet. It's in /wilson shop.")
     db.set_setting(conn, "wilson:wearing", code or "")
 
 
-def wearing(conn) -> str | None:
-    return db.get_setting(conn, "wilson:wearing", OWN) or None
+def follows_seasons(conn) -> bool:
+    return db.get_setting(conn, "wilson:wearing", SEASONS) == SEASONS
+
+
+def wearing(conn, today: date) -> str | None:
+    return bandana_for(today) if follows_seasons(conn) else db.get_setting(conn, "wilson:wearing") or None
+
+
+def bandana_for(day: date) -> str:
+    """Holidays first, then the season."""
+    thanksgiving = date(day.year, 11, 22 + (3 - date(day.year, 11, 22).weekday()) % 7)
+    holidays = (
+        ("newyear", date(day.year, 1, 1), date(day.year, 1, 5)), ("newyear", date(day.year, 12, 27), date(day.year, 12, 31)),
+        ("valentines", date(day.year, 2, 1), date(day.year, 2, 14)),
+        ("easter", easter(day.year) - timedelta(days=9), easter(day.year)),
+        ("stpatricks", date(day.year, 3, 10), date(day.year, 3, 17)),
+        ("july4", date(day.year, 6, 28), date(day.year, 7, 4)),
+        ("bandana", date(day.year, 10, 1), date(day.year, 10, 15)), ("halloween", date(day.year, 10, 16), date(day.year, 10, 31)),
+        ("thanksgiving", thanksgiving - timedelta(days=13), thanksgiving),
+        ("christmas", date(day.year, 12, 1), date(day.year, 12, 26)),
+    )
+    for code, start, end in holidays:
+        if start <= day <= end:
+            return code
+    return ("winter", "spring", "summer", "fall")[day.month % 12 // 3]
 
 
 def picture(mood_key: str, outfit: str | None) -> Path:
