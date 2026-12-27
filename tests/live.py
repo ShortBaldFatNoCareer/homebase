@@ -568,7 +568,9 @@ async def every_scheduled_job(bot, live):
 
 @step
 async def every_room_has_its_message_pinned(bot, live):
-    for room in ("home", "guide", "dashboard", "calendar", "rewards", "groceries", "photos"):
+    for refresh in bot.refreshers:  # a step before made some rooms anew
+        await refresh()
+    for room in CHANNELS:
         pins = await live.request(Route("GET", "/channels/{channel_id}/pins", channel_id=bot.home_channel(room).id))
         assert len(pins) == 1, f"not one pin in {room}"
 
