@@ -230,7 +230,9 @@ async def old_dashboard_is_replaced(bot, live):
             await bot.home_channel("dashboard").get_partial_message(int(message["id"])).delete()
     await bot.get_cog("Dashboard").refresh()
     left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=bot.home_channel("dashboard").id))
-    assert len(left) == 1 and left[0]["id"] == db.get_setting(bot.conn, "dashboard:message"), "not exactly one dashboard"
+    # private answers from the steps before are ordinary messages here, so look for dashboards only
+    boards = [m["id"] for m in left if m.get("pinned") or m["id"] == str(old.id)]
+    assert boards == [db.get_setting(bot.conn, "dashboard:message")], "not exactly one dashboard"
 
 
 @step
