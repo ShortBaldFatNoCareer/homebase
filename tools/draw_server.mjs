@@ -1,7 +1,7 @@
 // Redraws the room headers and the server's own pictures. Run: npm i sharp opentype.js wawoff2 @fontsource/fredoka && node tools/draw_server.mjs
 import {createRequire} from 'module'; const require=createRequire(import.meta.url); const sharp=require('sharp'); import fs from 'fs';
-import {arm,ball,behind,cheer,cheerPaws,flower,glasses,head,heart,hug,loaf,neck,palm,path,pf,print,sitting,st} from './wilson.mjs';
-import {at,box,cut,dots,fade,glow,many,oval,plant,sofa,spark,thing,tree} from './props.mjs';
+import {arm,ball,behind,cheer,cheerPaws,fist,flower,glasses,head,heart,hug,loaf,neck,palm,path,pf,print,sitting,wearHat} from './wilson.mjs';
+import {apple,at,box,cut,dots,fade,glow,many,oval,plant,sofa,spark,thing,tree} from './props.mjs';
 import {label} from './lettering.mjs';
 const folder=name=>{const out=new URL(`../homebase/assets/${name}/`, import.meta.url).pathname;fs.mkdirSync(out,{recursive:true});return out;};
 const rooms=folder('rooms'),server=folder('server');
@@ -10,11 +10,15 @@ const sheet=(w,h,a,b)=>fade(a,b,f=>box(0,0,w,h,f,'none',0),'x2="1" y2="1"');
 const prints=(w,h,c,o=.12)=>`<g opacity="${o}">${many(Math.ceil(w/150)*Math.ceil(h/130),i=>{const n=Math.ceil(w/150),r=Math.floor(i/n);return at(i%n*150+(r%2)*75+30,r*130+50,1.5,print(0,0,1).replaceAll('#fff',c),(i*47)%50-25);})}</g>`;
 const o='paws';
 const ROOMS={ // file: [title, line under it, from, to, dark, picture]
- 'wilsons-spot':["Wilson's spot",'Today at a glance','#ffcf7a','#ff9f8f','#7a3a2a',()=>oval(930,392,250,40,'#e5706a')+oval(930,386,222,28,'#ffb3a6')+at(930-400*.6,-28,.6,loaf('joy',o))+ball(1130,366,24)+heart('#ef5f86')(740,110,1.8)+heart('#ef5f86')(1110,90,1.4)],
- 'living-room':['Living room','Hellos, news and chatter','#a9e3d6','#6fc3c0','#1f5a5c',()=>at(930,300,1.15,sofa('#f0a07c','#b5603f','#f8bd9c'))+at(930-400*.52,16,.52,loaf('happy',o))+at(700,120,.85,thing('thanks'))+at(1150,340,.8,plant())],
+ 'start-here':['Start here','What to tap, and where','#b7ecd0','#7fcfa8','#1f5a45',()=>at(930-400*.56,-8,.56,sitting('curious',o,-10,hug(thing('map',400,536,1.7),124)))+at(720,130,.8,thing('house'))+at(1130,150,.7,thing('star'))],
+ today:['Today','Chores, dinner and Wilson','#ffcf7a','#ff9f8f','#7a3a2a',()=>oval(930,392,250,40,'#e5706a')+oval(930,386,222,28,'#ffb3a6')+at(930-400*.6,-28,.6,loaf('joy',o))+ball(1130,366,24)+heart('#ef5f86')(740,110,1.8)+heart('#ef5f86')(1110,90,1.4)],
+ calendar:['Calendar','See and add your plans','#ffc2d4','#ff9fb0','#8a2f52',()=>at(1010-400*.56,-8,.56,sitting('happy',o,-10,{legs:[344],mid:arm(-1,[194,486],[144,352]),front:palm(140,332,-14)}))+at(745,214,1.5,thing('calendar'))],
+ bills:['Bills','Tap Paid and split it','#ffe6a0','#f5c65f','#6d4a12',()=>behind(930,-6,.62,'content',o,266,box(690,264,480,30,'#d9a263','#96653a',8,5)+box(710,294,440,120,'#c98f58','#96653a',0,5),glasses)+at(740,216,.85,thing('bill'))+at(1118,228,.62,thing('coin'))+at(1118,212,.62,thing('coin'))],
+ rewards:['Rewards','Spend points on treats','#d9c6ff','#ab8cf2','#452f86',()=>behind(930,-34,.62,'stars',o,232,box(716,262,428,160,'#ef6f8e','#b0415e',6,7)+box(690,230,480,54,'#ff8fa9','#b0415e',10,7)+box(896,230,68,190,'#ffd34d','#c98d12',0,5))+spark(700,120,1.3,'#fff')+spark(1160,100,1.6,'#fff')+heart('#ff5f86')(1120,180,1.5)],
+ chat:['Chat','Hellos, news and chatter','#a9e3d6','#6fc3c0','#1f5a5c',()=>at(930,300,1.15,sofa('#f0a07c','#b5603f','#f8bd9c'))+at(930-400*.52,16,.52,loaf('happy',o))+at(700,120,.85,thing('thanks'))+at(1150,340,.8,plant())],
  groceries:['Groceries','Tap things off as you shop','#cdeb9a','#8fcf80','#2f5a2c',()=>behind(930,-20,.62,'stars',o,246,path('M700,236 L738,254 L776,236 L814,254 L852,236 L890,254 L930,236 L968,254 L1006,236 L1044,254 L1082,236 L1120,254 L1158,236 L1136,420 H722Z','#d9a96f','#96653a',7)+print(930,322,2.8))],
- 'photo-wall':['Photo wall','Our favorite moments','#b9cdfb','#9aa0f0','#2f3a80',()=>at(930-400*.56,-8,.56,sitting('wink',o,-10,hug(thing('camera',400,536,1.45))))+[[715,110,-8,'#ffd0dd',heart('#ef6f8e')(0,-8,1.6)],[1130,120,9,'#c8f0dc',pf('M-44,34 V10 L-14,-20 L10,6 L24,-6 L44,16 V34Z','#5fae78')]].map(([x,y,r,c,t])=>at(x,y,1,box(-56,-62,112,130,'#fff','#8f9fd8',4)+box(-44,-50,88,84,c,'none',2)+t,r)).join('')],
- testing:['Testing room','Wilson tries new tricks here','#e3d6ff','#b9a0f5','#4a3590',()=>behind(930,-6,.62,'curious',o,266,box(690,264,480,30,'#fff6e8','#9a86c9',8,5)+box(710,294,440,120,'#cbb8f7','#9a86c9',0,5),glasses)+at(740,214,1,path('M-14,-60 V-24 L-44,38 Q-46,48 -34,48 H34 Q46,48 44,38 L14,-24 V-60Z','#fff','#7a6bb0',6)+pf('M-26,8 H26 L39,36 Q40,43 32,43 H-32 Q-40,43 -39,36Z','#7fd0a0')+st('M-20,-60 H20','#7a6bb0',9)+dots([[-8,-76,7],[8,-92,5]],'#7fd0a0',1))+at(1120,224,.95,thing('mug'))],
+ photos:['Photos','Our favorite moments','#b9cdfb','#9aa0f0','#2f3a80',()=>at(930-400*.56,-8,.56,sitting('wink',o,-10,hug(thing('camera',400,536,1.45))))+[[715,110,-8,'#ffd0dd',heart('#ef6f8e')(0,-8,1.6)],[1130,120,9,'#c8f0dc',pf('M-44,34 V10 L-14,-20 L10,6 L24,-6 L44,16 V34Z','#5fae78')]].map(([x,y,r,c,t])=>at(x,y,1,box(-56,-62,112,130,'#fff','#8f9fd8',4)+box(-44,-50,88,84,c,'none',2)+t,r)).join('')],
+ fitness:['Fitness','Workouts and food, your way','#ffc9a0','#ff9270','#7a2f22',()=>oval(930,388,250,30,'#e5604f')+oval(930,382,224,20,'#ff9f8a')+at(930-400*.56,-14,.56,sitting('joy',o,-10,{legs:[344],mid:arm(1,[606,486],[656,352]),front:wearHat('sweatband')+at(658,322,.95,thing('dumbbell',0,0,1,24))+fist(658,326,4)}))+oval(738,352,72,14,'#c25340')+at(704,302,.78,thing('fruit'))+at(772,300,1,apple(0,0,1.9,'#8fd07a','#4f9a4a'))+apple(738,288,1.8,'#ffb13d','#c9781a')+path('M660,318 H816 Q806,372 768,374 H708 Q670,372 660,318Z','#fff','#a9b6cc',6)],
 };
 const header=([title,line,a,b,ink,draw])=>sheet(1200,400,a,b)+prints(660,400,'#fff',.2)+draw()+label(title,60,212,title.length>12?88:98,'#fff',{edge:ink,sw:18})+label(line,64,282,39,ink);
 // the house at dusk, wide enough to crop
