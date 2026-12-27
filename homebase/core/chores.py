@@ -38,7 +38,7 @@ def edit(conn, chore_id: int, today: date, *, name: str | None = None, points_: 
          assign: str | None = None, assignee: int | None = None) -> None:
     """Change what was given. The open instance follows a new schedule or a new owner."""
     with db.tx(conn):
-        old = _chore(conn, chore_id)
+        old = active(conn, chore_id)
         new_name = old["name"] if name is None else _name(name)
         new_points = old["points"] if points_ is None else points_
         new_rule = old["rule"] if rule is None else recur.parse(rule, today)
@@ -69,7 +69,7 @@ def edit(conn, chore_id: int, today: date, *, name: str | None = None, points_: 
 
 def remove(conn, chore_id: int) -> str:
     with db.tx(conn):
-        chore = _chore(conn, chore_id)
+        chore = active(conn, chore_id)
         conn.execute("UPDATE chores SET active=0 WHERE id=?", (chore_id,))
         conn.execute("UPDATE chore_instances SET status='cancelled' WHERE chore_id=? AND status='open'", (chore_id,))
     return chore["name"]
@@ -310,7 +310,12 @@ def _turn(conn, current: int | None, day: date, *, advance: bool) -> int | None:
     return next((i for i in order if not away.is_away(conn, i, day)), order[0])
 
 
-def _chore(conn, chore_id: int):
+def every(conn) -> list:
+    """Every chore on the list, whether or not it is due."""
+    return conn.execute("SELECT * FROM chores WHERE active=1 ORDER BY name").fetchall()
+
+
+def active(conn, chore_id: int):
     row = conn.execute("SELECT * FROM chores WHERE id=? AND active=1", (chore_id,)).fetchone()
     if row is None:
         raise UserError("I can't find that chore. It may have been removed.")
@@ -345,7 +350,7 @@ def _schedule_next(conn, row, today: date, *, rotate: bool) -> tuple[date | None
     if day is None:
         conn.execute("UPDATE chores SET active=0 WHERE id=?", (row["chore_id"],))
         return None, None
-    chore = _chore(conn, row["chore_id"])
+    chore = active(conn, row["chore_id"])
     person = chore["assignee"]
     if chore["assign"] == "rotate":
         person = _turn(conn, row["assignee"], day, advance=rotate)

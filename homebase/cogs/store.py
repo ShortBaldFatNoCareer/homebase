@@ -47,7 +47,7 @@ class RedemptionButton(ui.GatedButton, template=r"hb:store:(?P<action>ok|no|canc
 
 class OpenStoreButton(ui.GatedButton, template=r"hb:store:open"):
     def __init__(self):
-        super().__init__(discord.ui.Button(label="Store", emoji="🎁", custom_id="hb:store:open"))
+        super().__init__(discord.ui.Button(label="All rewards", emoji="🎁", custom_id="hb:store:open"))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match):
@@ -61,14 +61,14 @@ async def browse(interaction: discord.Interaction) -> None:
     bot: HomebaseBot = interaction.client
     items = store.rewards(bot.conn)
     if not items:
-        await say(interaction, "The store is empty. Add something with /store add.")
+        await say(interaction, f"No rewards yet. Tap **➕ Add a reward** in {bot.where('rewards')}.")
         return
     rows = [f"**{escape_markdown(r['name'])}**: {r['cost']} pts" + (f" ({escape_markdown(r['note'])})" if r["note"] else "")
             for r in items]
     goal = store.active_goal(bot.conn)
     if goal:
         rows.append(f"\n🎯 {escape_markdown(goal['name'])}: {goal['total']}/{goal['target']}")
-    embed = ui.embed("🎁 Store", ui.lines(rows, 4096))
+    embed = ui.embed("🎁 Rewards", ui.lines(rows, 4096))
     embed.set_footer(text=f"You have {points.balance(bot.conn, interaction.user.id)} points")
     await say(interaction, embed=embed, view=BrowseView(items))
 
@@ -81,16 +81,21 @@ class BrowseView(ui.GatedView):
 
     @discord.ui.select(placeholder="Pick a reward")
     async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
-        bot: HomebaseBot = interaction.client
-        item = store.reward(bot.conn, int(select.values[0]))
-        have = points.balance(bot.conn, interaction.user.id)
-        name = escape_markdown(item["name"])
-        if have < item["cost"]:
-            text = f"**{name}** costs {item['cost']}. You have {have}, so {item['cost'] - have} to go."
+        text, view = offer(interaction, int(select.values[0]))
+        if view:
+            await interaction.response.edit_message(content=text, embed=None, view=view)
+        else:
             await interaction.response.send_message(text, ephemeral=True)
-            return
-        text = f"Get **{name}** for {item['cost']} points? You'll have {have - item['cost']} left."
-        await interaction.response.edit_message(content=text, embed=None, view=ConfirmView(item["id"], item["cost"]))
+
+
+def offer(interaction: discord.Interaction, reward_id: int) -> tuple[str, "ConfirmView | None"]:
+    """Ask before taking the points, or say how many are still missing."""
+    conn = interaction.client.conn
+    item, have = store.reward(conn, reward_id), points.balance(conn, interaction.user.id)
+    name = escape_markdown(item["name"])
+    if have < item["cost"]:
+        return f"**{name}** costs {item['cost']}. You have {have}, so {item['cost'] - have} to go.", None
+    return f"Get **{name}** for {item['cost']} points? You'll have {have - item['cost']} left.", ConfirmView(item["id"], item["cost"])
 
 
 class ConfirmView(ui.GatedView):
@@ -116,12 +121,31 @@ class ConfirmView(ui.GatedView):
             "When you've made it happen, tap ✅ Fulfilled.",
             ping=partners, view=buttons)
         if posted is None:
-            await interaction.followup.send(f"I couldn't post it to {bot.where('home')}. It's waiting in /store pending.", ephemeral=True)
+            await interaction.followup.send(f"I couldn't post it to {bot.where('home')}. It's under **⏳ Waiting** in {bot.where('rewards')}.", ephemeral=True)
 
     @discord.ui.button(label="Never mind", style=discord.ButtonStyle.secondary)
     async def back(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         self.stop()
         await interaction.response.edit_message(content="No problem, nothing spent.", view=None)
+
+
+async def show_waiting(interaction: discord.Interaction) -> None:
+    """What was bought and hasn't happened yet, with the buttons this person may press."""
+    conn, me = interaction.client.conn, interaction.user.id
+    rows, solo = store.pending(conn), len(db.members(conn)) == 1
+    if not rows:
+        await interaction.response.send_message("Nothing is waiting.", ephemeral=True)
+        return
+    text, buttons = [], []
+    for row in rows:
+        text.append(f"**{escape_markdown(row['name'])}** for {escape_markdown(db.member_name(conn, row['buyer']))} ({row['cost']})")
+        if row["buyer"] != me or solo:
+            buttons.append(RedemptionButton("ok", row["id"], f"✅ {row['name']}"))
+            buttons.append(RedemptionButton("no", row["id"], f"Decline: {row['name']}"))
+        if row["buyer"] == me:
+            buttons.append(RedemptionButton("cancel", row["id"], f"Cancel: {row['name']}"))
+    await interaction.response.send_message(
+        embed=ui.embed("🎁 Waiting", ui.lines(text, 4096)), view=ui.persistent(*buttons), ephemeral=True)
 
 
 async def changed(interaction: discord.Interaction, text: str) -> None:
@@ -193,10 +217,10 @@ class Store(commands.Cog):
         row = store.edit_reward(self.bot.conn, ui.picked_id(reward), name, cost, note)
         await changed(interaction, f"✏️ **{escape_markdown(row['name'])}** now costs {row['cost']} points.")
 
-    @group.command(description="Take a reward out of the store")
+    @group.command(description="Remove a reward")
     async def remove(self, interaction: discord.Interaction, reward: str) -> None:
         name = store.remove_reward(self.bot.conn, ui.picked_id(reward))
-        await changed(interaction, f"🗑️ Removed **{escape_markdown(name)}** from the store.")
+        await changed(interaction, f"🗑️ Removed **{escape_markdown(name)}**.")
 
     @edit.autocomplete("reward")
     @remove.autocomplete("reward")
@@ -205,22 +229,7 @@ class Store(commands.Cog):
 
     @group.command(description="Rewards waiting to happen")
     async def pending(self, interaction: discord.Interaction) -> None:
-        rows = store.pending(self.bot.conn)
-        if not rows:
-            await interaction.response.send_message("Nothing is waiting.", ephemeral=True)
-            return
-        me, solo = interaction.user.id, len(db.members(self.bot.conn)) == 1
-        text, buttons = [], []
-        for row in rows:
-            buyer = db.member_name(self.bot.conn, row["buyer"])
-            text.append(f"**{escape_markdown(row['name'])}** for {escape_markdown(buyer)} ({row['cost']})")
-            if row["buyer"] != me or solo:
-                buttons.append(RedemptionButton("ok", row["id"], f"✅ {row['name']}"))
-                buttons.append(RedemptionButton("no", row["id"], f"Decline: {row['name']}"))
-            if row["buyer"] == me:
-                buttons.append(RedemptionButton("cancel", row["id"], f"Cancel: {row['name']}"))
-        await interaction.response.send_message(
-            embed=ui.embed("🎁 Waiting", ui.lines(text, 4096)), view=ui.persistent(*buttons), ephemeral=True)
+        await show_waiting(interaction)
 
     @group.command(description="Start saving for something together")
     async def goal_create(self, interaction: discord.Interaction, name: app_commands.Range[str, 1, 80],

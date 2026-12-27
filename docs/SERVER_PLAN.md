@@ -4,7 +4,7 @@ A small, warm server where the first thing you see is Wilson, and everything you
 
 ## What it should feel like
 
-1. **Wilson is the home screen.** He sits at the top of the server with today's list. If you only ever open one channel, it's his.
+1. **Wilson is the home screen.** He sits right under the guide with today's list. If you only ever open one channel, it's his.
 2. **Tap first, type never.** Every daily thing has a button. Commands exist, but nobody has to learn them.
 3. **Quiet by default.** One hello in the morning, one goodnight in the evening. Pings only for things that need a person, and none between 9 PM and 8 AM.
 4. **Kind, always.** No rankings, no streak-shaming, no sad dog. Undone things simply wait.
@@ -14,25 +14,29 @@ A small, warm server where the first thing you see is Wilson, and everything you
 
 | Room | What it's for |
 |---|---|
-| 🐾 wilsons-spot | Wilson, and a button for each thing to do today. The bot keeps it to one message. |
+| 📖 start-here | "I want to…" and where to tap for it, and the house rules. One message. |
+| ✅ today | Do things: a button for each chore, dinner, workouts, bills, and Wilson. The bot keeps it to one message. |
 | 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
-| 🏡 living-room | Chat, hellos and goodnights, notes, what got done |
-| 🛒 groceries | One shared list, tap to check off |
-| 📸 photo-wall | Photos of the two of you, trips, projects and Wilson |
+| 🎁 rewards | Spend points: what you each have, a *Get* button for each reward, and what's waiting to happen. One message. |
+| 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, what got done |
+| 🛒 groceries | One shared list, tap to add or check off. One message. |
+| 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |
 
-Five rooms is on purpose. The calendar has its own because plans need to be seen without asking for them, and a line on Wilson's list was easy to miss.
+A room's name says what you do there, and each thing has one obvious room. Spending points and planning have their own, because buttons for them on the dashboard were easy to miss.
+Talk and Wilson's news share a room: with two people, a second one would mostly sit unread. No room is ever empty, so a new one always says what to tap.
+The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, rewards and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
 Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 
-## Wilson's spot, top to bottom
+## Today, top to bottom
 
 1. Wilson's picture, the date, how he's feeling, his meals and walks, and how many chores are done.
 2. The chores as buttons, soonest first, up to twelve, and *Pick for me* when you can't choose. The rest wait in ☰ More > All chores.
 3. **Today**: dinner with *Plan dinner* or *Cooked*, one bill to pay with *Paid*, then a short line each for the rest, and the way to the calendar.
-4. **Together**: the week's total, tonight's dream, the shared goal, rewards waiting to happen, then a small line for each of you.
-5. 🐶 Wilson, ➕ Add, 💪 Workout, 🎁 Store and ☰ More, always in the same place.
+4. **Together**: the week's total, tonight's dream, the shared goal, rewards waiting to happen, then a small line for each of you and the way to the rewards.
+5. 🐶 Wilson, ➕ Add, 💪 Workout, ↩️ Undo and ☰ More, always in the same place.
 
-☰ More is private: a note, my points, this week, all chores, a memory, Wilson picks dinner, the shared goal, away, undo my last and help.
-Looking something up is answered only to you. Anything that changes something for both of you is posted in the living room.
+☰ More is private: a note, my points, this week, all chores (and changing them), an old photo, Wilson picks dinner, the shared goal, away, projects and help.
+Looking something up is answered only to you. Anything that changes something for both of you is posted in the chat.
 
 ## The calendar, top to bottom
 
@@ -40,7 +44,7 @@ Looking something up is answered only to you. Anything that changes something fo
 2. **This week**, then **Later**: plans, bills due and time away, up to two months out. Something that repeats is listed once. Countdowns show from further off.
 3. ➕ Add event, ✏️ Change or remove, 🔎 Look ahead (private, a month at a time) and 📲 Add to my phone (a file for your own calendar app).
 
-What you add, change or remove is told in the living room, and Discord's own Events list keeps a copy of the next time each thing happens.
+What you add, change or remove is told in the chat, and Discord's own Events list keeps a copy of the next time each thing happens.
 
 ## A day
 
@@ -81,9 +85,9 @@ You can always dress him yourself from his Outfits menu, or set him back to chan
 
 - **Day 1:** Connect the bot, run `/setup`, tap *Join the house*, add your partner, load the starter chores. Stop there.
 - **Day 2:** Use only Wilson's buttons and the grocery list.
-- **Day 3:** Post ten Wilson photos with `/photo add` and mark that he's in them. They start showing up in the mornings.
+- **Day 3:** Post ten Wilson photos with *Add a photo* and tick that he's in them. They start showing up in the mornings.
 - **Weekend:** Add your bills and the next few events. Mark a trip as a countdown.
-- **End of week 1:** Look at the recap together. Delete any chore nobody cares about, and rewrite the store so it holds things you'd both really want.
+- **End of week 1:** Look at the recap together. Delete any chore nobody cares about, and change the rewards to things you'd both really want.
 
 ## Rewards worth adding
 

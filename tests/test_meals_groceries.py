@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from homebase import ui
 from homebase.bot import HomebaseBot
 from homebase.cogs import groceries as grocery_cog
 from homebase.config import Config
@@ -112,12 +113,12 @@ def test_list_view_pages_and_custom_ids_round_trip(conn, now):
         groceries.add(conn, ",".join(f"item{i}" for i in range(45)), ANN, now)
         groceries.set_checked(conn, 1, True)
         db.set_setting(conn, grocery_cog.PAGE_KEY, 9)
-        _, last = grocery_cog.list_view(conn)
+        last = grocery_cog.list_view(conn)
         db.set_setting(conn, grocery_cog.PAGE_KEY, 0)
-        embed, first = grocery_cog.list_view(conn)
-        assert "Page 1 of 3" in embed.description
-        assert len(first.children) == 24 and len(last.children) == 5 + 4
-        buttons = [*first.children, grocery_cog.OpenListButton()]
+        first = grocery_cog.list_view(conn)
+        first, last = ([i for i in view.walk_children() if isinstance(i, ui.GatedButton)] for view in (first, last))
+        assert len(first) == 24 and len(last) == 5 + 4
+        buttons = [*first, grocery_cog.OpenListButton()]
         ids = [b.item.custom_id for b in buttons]
         assert len(set(ids)) == len(ids)
         for button in buttons:

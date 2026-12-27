@@ -1,4 +1,5 @@
 """Shared Discord building blocks. Every button, view and modal goes through these so the member gate always applies."""
+import asyncio
 import logging
 from collections.abc import Callable
 from datetime import date, timedelta
@@ -6,6 +7,7 @@ from pathlib import Path
 
 import discord
 from discord import app_commands
+from discord.ext import commands
 
 from .bot import BOARDS, report_error, say
 from .core import db
@@ -21,6 +23,10 @@ ASSETS = Path(__file__).parent / "assets"
 ART = {  # name -> (file, what it shows). For the moments that deserve one, so that they stay special.
     "allclear": ("scenes/allclear.png", "Wilson resting on a picnic blanket"),
     "goal": ("scenes/goal.png", "Wilson on a hilltop with a paw print flag"),
+    "groceries": ("scenes/groceries.png", "Wilson with the shopping"),
+    "guide": ("scenes/quest.png", "Wilson with a map, ready to show you around"),
+    "photos": ("scenes/photo.png", "Wilson taking a picture"),
+    "rewards": ("scenes/reward.png", "Wilson popping out of a present"),
     "night": ("scenes/night.png", "Wilson asleep under his blanket"),
     "recap": ("scenes/recap.png", "Wilson showing a chart"),
     "welcome": ("scenes/welcome.png", "Wilson waving at the front door"),
@@ -136,6 +142,37 @@ async def _tidy(conn, channel: discord.TextChannel, room: str) -> None:
         except discord.NotFound:
             pass
     conn.execute("DELETE FROM settings WHERE key=?", (f"{room}:replaced",))
+
+
+class Board(commands.Cog):
+    """A room that is one living message under a picture that never changes. Subclasses say which room, and draw() it."""
+
+    room = ""
+
+    def __init__(self, bot):
+        self.bot = bot
+        self.lock = asyncio.Lock()
+        self.shown = None
+
+    def draw(self) -> discord.ui.LayoutView:
+        raise NotImplementedError
+
+    async def cog_load(self) -> None:
+        self.bot.refreshers.append(self.refresh)
+
+    async def refresh(self) -> None:
+        async with self.lock:
+            if self.bot.home_channel(self.room) is None:
+                return
+            view = self.draw()
+            shows = view.to_components()
+            await keep_message(self.bot, self.room, view, lambda: art(self.room), unchanged=shows == self.shown)
+            self.shown = shows  # only now, so that what Discord refused is tried again
+
+
+def board_picture(name: str) -> discord.ui.MediaGallery:
+    path, shows = ART[name]
+    return discord.ui.MediaGallery(discord.MediaGalleryItem(f"attachment://{Path(path).name}", description=shows))
 
 
 def on_board(interaction: discord.Interaction) -> bool:

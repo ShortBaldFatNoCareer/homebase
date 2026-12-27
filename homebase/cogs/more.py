@@ -4,13 +4,14 @@ from discord.utils import escape_markdown
 
 from .. import ui
 from ..bot import say
-from ..core import chores, db, undo
+from ..core import chores, db, projects, recur, undo
 from ..core.errors import UserError
-from .chores import DoneButton, day_text
+from .chores import DoneButton, change_chore, day_text, tell
 from .household import open_away, show_me
 from .meals import surprise
 from .notes import NoteButton
-from .quick import show_help
+from .projects import project_view
+from .quick import FORMS, Editable, Form, QuickModal, chore_owner, pick_to_change, show_help, typed_over, whole_number
 from .store import open_goal
 
 
@@ -24,17 +25,75 @@ async def show_chores(interaction: discord.Interaction, *, private: bool = False
         who = f" · {db.member_name(bot.conn, item['assignee'])}" if item["assignee"] else ""
         when = "waiting" if item["overdue"] else day_text(item["due"], today)
         rows.append(f"**{escape_markdown(item['name'])}** · {when} · {item['points']} pts{escape_markdown(who)}")
-    buttons = [DoneButton(i["id"], i["rev"], i["name"]) for i in chores.due(bot.conn, today)]
+    buttons = [DoneButton(i["id"], i["rev"], i["name"]) for i in chores.due(bot.conn, today)][:24]
+    buttons += [ChangeChoreButton()] if rows else []
     extra = {"view": ui.persistent(*buttons)} if buttons else {}
     await interaction.followup.send(embed=ui.embed("🧹 Chores", ui.lines(rows, 4096, "No chores yet. Add one with ➕ Add > Chore.")),
                                     ephemeral=private, **extra)
+
+
+def chore_form(bot, chore_id: int) -> QuickModal:
+    """The chore form, filled in. Only the boxes someone typed in change, so two people can't undo each other's edits."""
+    row = chores.active(bot.conn, chore_id)
+    who = {"anyone": "", "rotate": "take turns"}.get(row["assign"])
+    filled = (row["name"], recur.describe(row["rule"]), str(row["points"]), db.member_name(bot.conn, row["assignee"]) if who is None else who)
+
+    async def save(interaction: discord.Interaction, *typed: str) -> None:
+        name, often, points, person = typed_over(typed, filled)
+        value = whole_number(points, 10) if points is not None else None
+        owner = chore_owner(bot, person, interaction.user.id) if person is not None else None
+        text = change_chore(bot, interaction.user.id, chore_id, name, value, "every week" if often == "" else often, owner)
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        await tell(interaction, text)
+
+    return QuickModal(Form("Change a chore", FORMS["chore"].fields, save), filled)
+
+
+CHORES = Editable(
+    "chore", lambda bot: [(r["id"], r["name"], f"{r['points']} pts, {recur.describe(r['rule'])}") for r in chores.every(bot.conn)],
+    chore_form, lambda bot, chore_id: chores.remove(bot.conn, chore_id))
+
+
+class ChangeChoreButton(ui.GatedButton, template=r"hb:chore:change"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Change a chore", emoji="✏️", custom_id="hb:chore:change"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await pick_to_change(interaction, CHORES)
+
+
+async def open_project(interaction: discord.Interaction) -> None:
+    """The one project on the go, or a choice between them."""
+    rows = projects.listing(interaction.client.conn, "active")
+    if not rows:
+        raise UserError("No projects yet. Start one with ➕ Add > Project task.")
+    if len(rows) > 1:
+        await interaction.response.send_message("Which project?", view=OpenProject(rows[:25]), ephemeral=True)
+        return
+    embed, view = project_view(interaction.client.conn, rows[0]["id"])
+    await interaction.response.send_message(embed=embed, view=view, ephemeral=True)
+
+
+class OpenProject(ui.GatedView):
+    def __init__(self, rows):
+        super().__init__()
+        self.pick.options = [discord.SelectOption(label=ui.clip(r["name"], 100), value=str(r["id"])) for r in rows]
+
+    @discord.ui.select(placeholder="Pick a project")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        embed, view = project_view(interaction.client.conn, int(select.values[0]))
+        await interaction.response.edit_message(content=None, embed=embed, view=view)
 
 
 async def ask_undo(interaction: discord.Interaction) -> None:
     """Name what would be taken back before doing it."""
     row = undo.last(interaction.client.conn, interaction.user.id, interaction.client.now())
     if row is None:
-        raise UserError("Nothing of yours from the last 48 hours to undo.")
+        raise UserError(f"Nothing of yours from the last 48 hours to undo. A bill has its own Undo, on its post in {interaction.client.where('home')}.")
     await say(interaction, f"Your latest: **{escape_markdown(row['note'])}**. Take it back?", view=ConfirmUndo(row["ref"]))
 
 
@@ -48,7 +107,7 @@ class ConfirmUndo(ui.GatedView):
         bot, user_id = interaction.client, interaction.user.id
         row = undo.last(bot.conn, user_id, bot.now())
         if row is None or row["ref"] != self.ref:  # a second tap, or they did something else since
-            raise UserError("That isn't your latest any more. Tap Undo my last again to see what is.")
+            raise UserError("That isn't your latest any more. Tap Undo again to see what is.")
         text = undo.undo_last(bot.conn, user_id, bot.now())
         bot.refresh_dashboard()
         await ui.tell_both(interaction, escape_markdown(f"{db.member_name(bot.conn, user_id)}: {text}"))
@@ -73,7 +132,7 @@ class MoreMenu(ui.GatedView):
     async def chores(self, interaction, button):
         await show_chores(interaction, private=True)
 
-    @discord.ui.button(label="Memory", emoji="🖼️")
+    @discord.ui.button(label="Old photo", emoji="🖼️")
     async def memory(self, interaction, button):
         await interaction.client.get_cog("Photos").show_random(interaction, private=True)
 
@@ -89,13 +148,25 @@ class MoreMenu(ui.GatedView):
     async def away(self, interaction, button):
         await open_away(interaction)
 
-    @discord.ui.button(label="Undo my last", emoji="↩️")
-    async def undo(self, interaction, button):
-        await ask_undo(interaction)
+    @discord.ui.button(label="Projects", emoji="🔨")
+    async def projects(self, interaction, button):
+        await open_project(interaction)
 
     @discord.ui.button(label="Help", emoji="❓")
     async def help(self, interaction, button):
         await show_help(interaction)
+
+
+class UndoLastButton(ui.GatedButton, template=r"hb:more:undo"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Undo", emoji="↩️", custom_id="hb:more:undo"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await ask_undo(interaction)
 
 
 class MoreButton(ui.GatedButton, template=r"hb:more:open"):

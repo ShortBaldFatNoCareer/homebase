@@ -1,11 +1,11 @@
-"""/photo: keep pictures in #photos and flip back through them."""
+"""The photos room and /photo: keep pictures there and flip back through them."""
 import asyncio
 import logging
 from datetime import date
 
 import discord
 from discord import app_commands
-from discord.ext import commands
+from discord.ui import ActionRow, Container, TextDisplay
 
 from .. import ui
 from ..bot import say
@@ -87,11 +87,51 @@ class Browser(ui.GatedView):
         await self.turn(interaction, 1)
 
 
-class Photos(commands.Cog):
+class PhotoModal(ui.GatedModal, title="Add a photo"):
+    picture = discord.ui.Label(text="Picture", component=discord.ui.FileUpload())
+    caption = discord.ui.Label(text="Caption", component=discord.ui.TextInput(required=False, max_length=300))
+    wilson = discord.ui.Label(text="Is Wilson in it?", description="Then he can turn up in the morning post.", component=discord.ui.Checkbox())
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await interaction.client.get_cog("Photos").save(
+            interaction, self.picture.component.values[0], self.caption.component.value, wilson=self.wilson.component.value)
+
+
+class AddPhotoButton(ui.GatedButton, template=r"hb:photo:add"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Add a photo", emoji="📷", style=discord.ButtonStyle.primary, custom_id="hb:photo:add"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await interaction.response.send_modal(PhotoModal())
+
+
+class LookBackButton(ui.GatedButton, template=r"hb:photo:random"):
+    def __init__(self):
+        super().__init__(discord.ui.Button(label="Show an old one", emoji="🖼️", custom_id="hb:photo:random"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match):
+        return cls()
+
+    async def press(self, interaction: discord.Interaction) -> None:
+        await interaction.client.get_cog("Photos").show_random(interaction, private=True)
+
+
+class Photos(ui.Board):
+    room = "photos"
     photo = app_commands.Group(name="photo", description="Our pictures")
 
-    def __init__(self, bot):
-        self.bot = bot
+    def draw(self) -> discord.ui.LayoutView:
+        return ui.persistent_layout(Container(
+            ui.board_picture("photos"),
+            TextDisplay("## 📸 Our pictures\nTap **📷 Add a photo** and Wilson keeps it, so it can come back as a memory. "
+                        "You can also just drop one in here, but he won't remember those."),
+            ActionRow(AddPhotoButton(), LookBackButton()),
+            accent_color=ui.COLOR))
 
     async def project_choices(self, interaction: discord.Interaction, current: str):
         return ui.choices([(p["name"], str(p["id"])) for p in projects.listing(self.bot.conn, "active", "done")], current)
@@ -101,6 +141,10 @@ class Photos(commands.Cog):
     @app_commands.autocomplete(project=project_choices)
     async def add(self, interaction: discord.Interaction, picture: discord.Attachment,
                   caption: app_commands.Range[str, 1, 300] | None = None, project: str | None = None, wilson: bool = False):
+        await self.save(interaction, picture, caption, project, wilson)
+
+    async def save(self, interaction: discord.Interaction, picture: discord.Attachment, caption: str | None,
+                   project: str | None = None, wilson: bool = False) -> None:
         photos.check(picture.content_type, picture.size)
         project_id = ui.picked_id(project) if project else None
         if project_id is not None:
@@ -111,7 +155,8 @@ class Photos(commands.Cog):
         except discord.HTTPException:
             raise UserError("I couldn't download that picture. Try sending it again.") from None
         by = f"-# 📸 from {esc(interaction.user.display_name)}"
-        message = await self.bot.post("photos", f"{esc(caption)}\n{by}" if caption else by, file=file)
+        message = await self.bot.post("photos", f"{esc(caption)}\n{by}" if caption else by, file=file,
+                                      view=ui.persistent(AddPhotoButton()))  # the newest message always has the way to add more
         if message is None:
             raise UserError(f"I couldn't post to {self.bot.where('photos')}. Check that /setup has run and I can send files there.")
         try:
@@ -129,10 +174,10 @@ class Photos(commands.Cog):
 
     @photo.command(name="wilson", description="Show a random photo of Wilson")
     async def wilson_(self, interaction: discord.Interaction):
-        await self.show_random(interaction, "No photos of Wilson yet. Add one with /photo add and set wilson to True.",
+        await self.show_random(interaction, "No photos of Wilson yet. Add one and tick that he's in it.",
                                wilson=True)
 
-    async def show_random(self, interaction: discord.Interaction, empty: str = "No photos yet. Add one with /photo add.",
+    async def show_random(self, interaction: discord.Interaction, empty: str = "No photos yet. Tap 📷 Add a photo in the photos room.",
                           wilson: bool = False, private: bool = False) -> None:
         await interaction.response.defer(ephemeral=private, thinking=True)
         while row := photos.pick_random(self.bot.conn, wilson):
@@ -150,10 +195,11 @@ class Photos(commands.Cog):
         view = Browser(self.bot, ids)
         embed = await view.current()
         if embed is None:
-            await say(interaction, "No photos there yet. Add one with /photo add.")
+            await say(interaction, "No photos there yet.")
         else:
             await say(interaction, embed=embed, view=view)
 
 
 async def setup(bot):
     await bot.add_cog(Photos(bot))
+    bot.add_dynamic_items(AddPhotoButton, LookBackButton)

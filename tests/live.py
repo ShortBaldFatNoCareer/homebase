@@ -19,7 +19,7 @@ from discord.http import Route
 from discord.webhook.async_ import AsyncWebhookAdapter
 
 from homebase import ui
-from homebase.bot import HomebaseBot
+from homebase.bot import CHANNELS, HomebaseBot
 from homebase.cogs import household
 from homebase.cogs.quick import TOPICS
 from homebase.config import Config
@@ -209,7 +209,7 @@ async def dashboard(bot, live):
     cid = db.get_setting(bot.conn, "channel:dashboard")
     left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=cid))
     assert [m["id"] for m in left] == [board["id"]], "something else is in Wilson's room"
-    for label in ("Wilson", "Add", "Store", "More", "Pick for me"):
+    for label in ("Wilson", "Add", "More", "Pick for me"):
         await live.click(ANN, board, label)
     opened = await live.click(BEN, board, "Workout")
     await live.submit(BEN, opened, "Gym", "45", "")
@@ -241,7 +241,13 @@ async def old_dashboard_is_replaced(bot, live):
 async def more_menu(bot, live):
     menu = (await live.click(ANN, live.in_channel("dashboard")[0], "More")).messages[-1]
     await live.submit(ANN, await live.click(ANN, menu, "Note"), "coffee is on", "")
-    for label in ("My points", "This week", "All chores", "Memory", "Wilson picks dinner", "Help"):
+    listed = (await live.click(ANN, menu, "All chores")).messages[-1]
+    asked = (await live.click(ANN, listed, "Change a chore")).messages[-1]
+    await live.click(ANN, asked, 3, values=[live.button(asked, 3)["options"][0]["value"]])
+    filled = await live.click(ANN, asked, "Change")
+    boxes = [row["components"][0].get("value") for row in filled.callback["data"]["components"]]
+    await live.submit(ANN, filled, *boxes[:2], "7", boxes[3])
+    for label in ("My points", "This week", "Old photo", "Wilson picks dinner", "Help"):
         reply = await live.click(ANN, menu, label)
         assert reply.ephemeral, f"{label} answered in public"
     await live.submit(ANN, await live.click(ANN, menu, "Shared goal"), "Trip test", "300")
@@ -251,7 +257,7 @@ async def more_menu(bot, live):
     await live.submit(ANN, await live.click(ANN, menu, "Away"), "me", "tomorrow")
     await live.click(ANN, (await live.click(ANN, menu, "Away")).messages[-1], "home")
     await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore"))
-    await live.click(ANN, (await live.click(ANN, menu, "Undo my last")).messages[-1], "Yes")
+    await live.click(ANN, (await live.click(ANN, live.in_channel("dashboard")[0], "Undo")).messages[-1], "Yes")
 
 
 @step
@@ -330,7 +336,30 @@ async def rewards(bot, live):
 
 
 @step
+async def rewards_room(bot, live):
+    for _ in range(2):
+        await bot.get_cog("Rewards").refresh()
+    cid = db.get_setting(bot.conn, "channel:rewards")
+    board, = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=cid))
+    assert board["pinned"] and "has " in shown(board)
+    board = live.in_channel("rewards")[-1]
+    await live.submit(ANN, await live.click(ANN, board, "Add a reward"), "Nap test", "1", "")
+    await bot.get_cog("Rewards").refresh()
+    await live.click(ANN, (await live.click(ANN, board, "Get")).messages[-1], "Buy")
+    await live.click(BEN, live.in_channel("home")[-1], "Fulfilled")
+    await live.click(ANN, (await live.click(ANN, board, "Get")).messages[-1], "Buy")
+    await bot.get_cog("Rewards").refresh()
+    await live.click(BEN, (await live.click(BEN, board, "Waiting")).messages[-1], "✅")
+    asked = (await live.click(ANN, board, "Change or remove")).messages[-1]
+    await live.click(ANN, asked, 3, values=[next(o["value"] for o in live.button(asked, 3)["options"] if o["label"] == "Nap test")])
+    await live.submit(ANN, await live.click(ANN, asked, "Change"), "Nap test", "2", "")
+    await live.click(ANN, asked, "Remove")
+    await live.click(ANN, asked, "Yes")
+
+
+@step
 async def groceries(bot, live):
+    await bot.get_cog("Groceries").refresh()
     await live.command(ANN, "grocery add", items=", ".join(f"thing {i}" for i in range(30)))
     listing = live.in_channel("groceries")[-1]
     await live.click(BEN, listing, "thing 0")
@@ -399,19 +428,31 @@ async def events(bot, live):
 
 
 @step
-async def calendar_room_on_an_older_server(bot, live):
-    """A house set up before there was a calendar gets the room once, right under Wilson's."""
-    guild, cid = bot.get_guild(bot.cfg.guild_id), int(db.get_setting(bot.conn, "channel:calendar"))
-    await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=cid))
-    guild._channels.pop(cid)
-    bot.conn.execute("DELETE FROM settings WHERE key='channel:calendar'")
+async def new_rooms_on_an_older_server(bot, live):
+    """A house set up before there was a calendar or a guide gets each room once, in its place."""
+    guild = bot.get_guild(bot.cfg.guild_id)
+    wanted = [household.LOOKS[name][0] for name in CHANNELS]
+    for name in ("calendar", "guide", "rewards"):
+        cid = int(db.get_setting(bot.conn, f"channel:{name}"))
+        await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=cid))
+        guild._channels.pop(cid)
+        bot.conn.execute("DELETE FROM settings WHERE key=?", (f"channel:{name}",))
+        for _ in range(2):
+            await bot.get_cog("Household").on_ready()
+        found = await live.request(Route("GET", "/guilds/{guild_id}/channels", guild_id=guild.id))
+        inside = [c for c in found if c.get("parent_id") == db.get_setting(bot.conn, "channel:category")]
+        order = [c["name"] for c in sorted(inside, key=lambda c: (c["position"], int(c["id"])))]
+        assert [name for name in order if name in wanted] == wanted, "the rooms are in another order"
+
+
+@step
+async def start_here(bot, live):
     for _ in range(2):
-        await bot.get_cog("Household").on_ready()
-    found = await live.request(Route("GET", "/guilds/{guild_id}/channels", guild_id=guild.id))
-    inside = [c for c in found if c.get("parent_id") == db.get_setting(bot.conn, "channel:category")]
-    order = [c["name"] for c in sorted(inside, key=lambda c: (c["position"], int(c["id"])))]
-    wanted = [household.LOOKS[name][0] for name in ("dashboard", "calendar", "home", "groceries", "photos")]
-    assert [name for name in order if name in wanted] == wanted, "the rooms are in another order"
+        await bot.get_cog("Guide").refresh()
+    cid = db.get_setting(bot.conn, "channel:guide")
+    guide, = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=cid))
+    assert guide["pinned"] and "House rules" in shown(guide)
+    await live.click(BEN, live.in_channel("guide")[-1], "Help")
 
 
 @step
@@ -462,9 +503,15 @@ async def projects_and_photos(bot, live):
     await live.click(BEN, shown.messages[-1], "Dig")
     await live.command(ANN, "project done", task=await pick(live, "project done", "task", "Plant"))
     await live.command(ANN, "project list")
+    menu = (await live.click(ANN, live.in_channel("dashboard")[0], "More")).messages[-1]
+    await live.click(ANN, menu, "Projects")
+    await bot.get_cog("Photos").refresh()
+    intro = live.in_channel("photos")[0]
+    await live.submit(BEN, await live.click(BEN, intro, "Add a photo"), "a.png", "the yard", True)
+    await live.click(BEN, intro, "Show an old one")
     await live.command(ANN, "photo add", picture="a.png", caption="us", project=project)
     await live.command(ANN, "photo add", picture="a.png", wilson=True)
-    assert live.in_channel("photos")[0]["attachments"]
+    assert live.in_channel("photos")[-1]["attachments"]
     browse = await live.command(BEN, "photo browse")
     await live.click(BEN, browse.messages[-1], "Next")
     await live.command(BEN, "photo random")
@@ -517,6 +564,15 @@ async def every_scheduled_job(bot, live):
         await job.run(bot.today())
         if job.name in ("digest", "evening", "recap"):
             assert len(live.in_channel("home")) > posts, f"{job.name} posted nothing"
+
+
+@step
+async def every_room_has_its_message_pinned(bot, live):
+    for refresh in bot.refreshers:  # a step before made some rooms anew
+        await refresh()
+    for room in CHANNELS:
+        pins = await live.request(Route("GET", "/channels/{channel_id}/pins", channel_id=bot.home_channel(room).id))
+        assert len(pins) == 1, f"not one pin in {room}"
 
 
 @step

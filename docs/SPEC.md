@@ -52,7 +52,7 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 5. **Bills** are reminders and a record. No who-owes-whom. Reminders: 3 days, 1 day, day of, then one line in the digest. Autopay: only a day-of "confirm the amount".
 6. **Away**: `/away` for one person or the household, max 30 days, may start up to 3 days ago. Household away: chores hidden and moved to the return day, streaks freeze.
    One person away: their streak freezes, rotation skips them, their assigned chores show as "anyone".
-7. **Channels**: #dashboard and #calendar (bot-only posts, one living message each), #home (digest, activity, recap, commands), #groceries, #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
+7. **Channels**: #guide, #dashboard, #calendar, #rewards and #groceries (bot-only posts, one living message each), #home (talk, digest, activity, recap, commands), #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
    top level: /setup /join /me /undo /away /recap. Cut: reward stock and cooldown, albums, body measurements.
 8. **Time**: household day rolls over at 03:00 local. No pings 21:00-08:00. Digest 08:00 (catch-up window 6 h). Recap Sunday 19:00 (until Monday 23:59). Jobs keyed (job, period).
 9. **Security**: GUILD_ID required, max 2 members, every command/button/modal gated on guild + membership. `/join` for the first person needs Manage Server;
@@ -60,7 +60,7 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 10. Transactions only through `db.tx`. Instances carry `rev`, included in ledger refs and button ids.
 11. Native Discord events mirror only the next occurrence; failure there never affects our own event. A copy Discord won't delete is remembered and tried again
     every night, and one that someone cancels in Discord isn't made again until the event changes or its next occurrence comes up.
-12. **Nothing else stays in the dashboard or calendar room.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
+12. **Nothing else stays in a room that is one living message.** A button there answers privately, and what both should see goes to #home (`ui.tell_both`).
 13. **Dreams** are the household's: 20 activity points per person at home earns that night's dream, settled once after the 03:00 rollover, and an undo
     never takes one back. No points come from them. Places with the fewest finds come first, so the first ten are ten new postcards.
 14. **Thanks** carry no points and no ping. One per post, from the other person, never counted per person in public.
@@ -72,3 +72,8 @@ Backups: daily `sqlite3` online backup kept for 14 days.
 17. **New rooms**: when an update brings a room, a house that is already set up gets it the next time the bot starts. A room someone deleted comes back only with `/setup`.
 18. **Pictures are for moments**: a level, a badge, a goal reached, the day's last chore, bedtime, the week in review, someone joining, a pet and a treat. Everyday posts stay
     text, so #home is quick to read. Only a few of the pictures move.
+19. **The guide has the top room.** Its words live in `cogs/guide.py`, and the message updates itself after a deploy. A change to what people tap goes in there too.
+20. **Each thing has one obvious room**, and the name says what you do there. Points are spent in the rewards room, so the dashboard has Undo where Store was.
+    A room we rename is renamed on a house that is already set up, unless someone chose its name themselves (`OLD_LOOKS`).
+21. **No room is ever empty.** Groceries and photos start with a message that says what to tap. Without the message content intent Wilson can't see
+    pictures dropped into the photos room, so only ones added with the button come back as memories.

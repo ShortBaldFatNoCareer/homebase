@@ -22,6 +22,9 @@ esc = discord.utils.escape_markdown
 
 async def share(interaction: discord.Interaction, text: str) -> None:
     """Reply for everyone here, and put it in #home too if we're somewhere else."""
+    if ui.on_board(interaction):
+        await ui.tell_both(interaction, text)
+        return
     bot = interaction.client
     await say(interaction, text, ephemeral=False)
     home = bot.home_channel("home")

@@ -20,7 +20,7 @@ def rewards(conn) -> list[sqlite3.Row]:
 def reward(conn, reward_id: int) -> sqlite3.Row:
     row = conn.execute("SELECT * FROM rewards WHERE id=? AND active=1", (reward_id,)).fetchone()
     if row is None:
-        raise UserError("That reward isn't in the store any more.")
+        raise UserError("That reward isn't there any more.")
     return row
 
 
@@ -37,7 +37,7 @@ def add_reward(conn, name: str, cost: int, note: str = "") -> int:
     name = _check(name, cost)
     with db.tx(conn):
         if len(rewards(conn)) >= MAX_REWARDS:
-            raise UserError(f"The store holds {MAX_REWARDS} rewards. Remove one first.")
+            raise UserError(f"There's room for {MAX_REWARDS} rewards. Remove one first.")
         try:
             return conn.execute("INSERT INTO rewards(name,cost,note) VALUES(?,?,?)", (name, cost, note.strip())).lastrowid
         except sqlite3.IntegrityError:
@@ -87,7 +87,7 @@ def buy(conn, reward_id: int, user_id: int, now: datetime, cost: int | None = No
     with db.tx(conn):
         item = reward(conn, reward_id)
         if cost is not None and cost != item["cost"]:
-            raise UserError(f"The price of {item['name']} just changed to {item['cost']}. Open the store again.")
+            raise UserError(f"The price of {item['name']} just changed to {item['cost']}. Tap 🎁 Get again.")
         rid = conn.execute(
             "INSERT INTO redemptions(reward_id,name,cost,buyer,created_on,created_at) VALUES(?,?,?,?,?,?)",
             (reward_id, item["name"], item["cost"], user_id, clock.household_day(now).isoformat(), clock.utc_text(now))).lastrowid
@@ -165,7 +165,7 @@ def active_goal(conn) -> dict | None:
 def _require_goal(conn) -> dict:
     goal = active_goal(conn)
     if goal is None:
-        raise UserError("There's no shared goal right now. Start one with /store goal_create.")
+        raise UserError("There's no shared goal right now. Start one with ☰ More > Shared goal.")
     return goal
 
 

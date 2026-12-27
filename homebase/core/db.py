@@ -99,7 +99,10 @@ CREATE TABLE dreams (day TEXT PRIMARY KEY, place TEXT NOT NULL, find INTEGER NOT
 CREATE TABLE thanks (message_id INTEGER PRIMARY KEY, sender INTEGER NOT NULL, local_date TEXT NOT NULL)
 """
 
-MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA]  # append new scripts; never edit a released one
+# the grocery list became a living message like the others, so the old one is found, replaced and pinned
+GROCERIES_ROOM = "UPDATE settings SET key='groceries:message' WHERE key='groceries_message'"
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

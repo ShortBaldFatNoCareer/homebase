@@ -88,15 +88,17 @@ async def _thinking(interaction: discord.Interaction) -> None:
     await interaction.response.defer(ephemeral=True, thinking=True)
 
 
+def chore_owner(bot: HomebaseBot, who: str, me: int) -> str:
+    if who.casefold() in ("", "anyone", "either"):
+        return "anyone"
+    if who.casefold() in ("turns", "take turns", "both", "rotate"):
+        return "rotate"
+    return str(_person(bot, who, me))
+
+
 async def save_chore(interaction, name: str, often: str, points: str, who: str) -> None:
     bot = interaction.client
-    value = whole_number(points, 10)
-    if who.casefold() in ("", "anyone", "either"):
-        owner = None
-    elif who.casefold() in ("turns", "take turns", "both", "rotate"):
-        owner = "rotate"
-    else:
-        owner = str(_person(bot, who, interaction.user.id))
+    value, owner = whole_number(points, 10), chore_owner(bot, who, interaction.user.id)
     await _thinking(interaction)
     await tell(interaction, add_chore(bot, name, often or "every week", value, owner))
 
@@ -198,6 +200,75 @@ class ProjectPick(ui.GatedView):
         await interaction.response.send_modal(QuickModal(form))
 
 
+def typed_over(typed: tuple[str, ...], filled: tuple[str, ...]) -> list[str | None]:
+    """What someone changed in a filled-in form, with None for a box they left alone."""
+    if typed == filled:
+        raise UserError("Nothing was changed.")
+    return [new if new != old else None for new, old in zip(typed, filled)]
+
+
+@dataclass
+class Editable:
+    """Something people can change or remove from a button: pick one, then a filled-in form or a question."""
+    word: str
+    rows: Callable[[HomebaseBot], list[tuple[int, str, str]]]  # id, name, a few words about it
+    form: Callable[[HomebaseBot, int], QuickModal]
+    remove: Callable[[HomebaseBot, int], str]  # returns its name
+
+
+async def pick_to_change(interaction: discord.Interaction, kind: Editable) -> None:
+    rows = kind.rows(interaction.client)
+    if not rows:
+        raise UserError(f"There's no {kind.word} to change yet.")
+    text = "Which one?" + (f"\n-# These are the first 25. `/{kind.word} edit` finds the others." if len(rows) > 25 else "")
+    await interaction.response.send_message(text, view=ChangePick(kind, rows[:25]), ephemeral=True)
+
+
+class ChangePick(ui.GatedView):
+    def __init__(self, kind: Editable, rows):
+        super().__init__()
+        self.kind, self.names = kind, {str(item_id): name for item_id, name, _ in rows}
+        self.pick.options = [discord.SelectOption(label=ui.clip(name, 100), description=ui.clip(about, 100), value=str(item_id))
+                             for item_id, name, about in rows]
+
+    @discord.ui.select(placeholder="Pick one")
+    async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
+        name = discord.utils.escape_markdown(self.names[select.values[0]])
+        await interaction.response.edit_message(content=f"**{name}**", view=ChangeCard(self.kind, int(select.values[0]), name))
+
+
+class ChangeCard(ui.GatedView):
+    def __init__(self, kind: Editable, item_id: int, name: str):
+        super().__init__()
+        self.kind, self.item_id, self.name = kind, item_id, name
+
+    @discord.ui.button(label="Change", emoji="✏️", style=discord.ButtonStyle.primary)
+    async def change(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.send_modal(self.kind.form(interaction.client, self.item_id))
+
+    @discord.ui.button(label="Remove", emoji="🗑️")
+    async def remove(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(content=f"Remove **{self.name}**?", view=ConfirmRemove(self.kind, self.item_id, self.name))
+
+
+class ConfirmRemove(ui.GatedView):
+    def __init__(self, kind: Editable, item_id: int, name: str):
+        super().__init__()
+        self.kind, self.item_id, self.name = kind, item_id, name
+
+    @discord.ui.button(label="Yes, remove it", emoji="🗑️", style=discord.ButtonStyle.danger)
+    async def confirm(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        bot = interaction.client
+        text = f"🗑️ Removed **{discord.utils.escape_markdown(self.kind.remove(bot, self.item_id))}**."
+        bot.refresh_dashboard()
+        await interaction.response.edit_message(content=text, view=None)
+        await bot.post("home", text)
+
+    @discord.ui.button(label="Keep it")
+    async def keep(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.edit_message(content=f"**{self.name}**", view=ChangeCard(self.kind, self.item_id, self.name))
+
+
 class AddMenu(ui.GatedView):
     async def _open(self, interaction: discord.Interaction, key: str) -> None:
         await interaction.response.send_modal(QuickModal(FORMS[key]))
@@ -255,12 +326,14 @@ class PlanDinnerButton(ui.GatedButton, template=r"hb:quick:dinner"):
         await interaction.response.send_modal(QuickModal(FORMS["dinner"]))
 
 
-# key: (emoji, title, text). {home}, {dashboard}, {calendar}, {groceries}, {photos} become channel mentions.
+# key: (emoji, title, text). {guide}, {home}, {dashboard}, {calendar}, {rewards}, {groceries}, {photos} become channel mentions.
 TOPICS = {
     "start": ("👋", "Getting started",
+              "• {guide} shows you around.\n"
               "• {dashboard} is today. Tap a thing when it's done.\n"
               "• Tap **➕ Add** there to put anything in.\n"
-              "• **☰ More** has your points, the week so far and the rest. **↩️ Undo my last** in there takes back a slip."),
+              "• Tapped by mistake? **↩️ Undo** there takes back your latest chore, dinner, workout, task or care for Wilson.\n"
+              "• **☰ More** has your points, the week so far and the rest."),
     "chores": ("🧹", "Chores & points",
                "• Tap a chore's button in {dashboard} when it's done. That's your points.\n"
                "• Can't choose? **🎲 Pick for me** does it for you.\n"
@@ -268,7 +341,7 @@ TOPICS = {
                "• Add one with **➕ Add** > Chore. See them all with **☰ More** > All chores.\n"
                "• Tap **💛 Thanks** under something your partner did.\n"
                "• Going away? **☰ More** > Away pauses streaks.\n"
-               "• Change or remove one with `/chore edit` or `/chore remove`."),
+               "• Change or remove one with **☰ More** > All chores > **✏️ Change a chore**."),
     "meals": ("🍽️", "Meals & groceries",
               "• Tap **🍽️ Plan dinner** in {dashboard}, then **🍳 Cooked** when it's made. That earns points.\n"
               "• Stuck? **☰ More** > Wilson picks dinner, from your saved recipes.\n"
@@ -287,23 +360,23 @@ TOPICS = {
                  "• Looking forward to a trip? `/event add` can count down the days."),
     "bills": ("🧾", "Bills",
               "• **➕ Add** > Bill.\n"
-              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}.\n"
+              "• On the day it's due, tap **✅ Paid** in {dashboard}, or on the reminder in {home}. The post it makes has an **Undo**.\n"
               "• `/bill list` shows what's coming. `/bill chart` graphs spending."),
     "projects": ("📸", "Projects & photos",
-                 "• **➕ Add** > Project task, then `/project view` to tick tasks off.\n"
-                 "• Save a picture with `/photo add`. It lands in {photos}.\n"
-                 "• **☰ More** > Memory brings one back."),
+                 "• **➕ Add** > Project task, then **☰ More** > Projects to tick tasks off.\n"
+                 "• Tap **📷 Add a photo** in {photos}.\n"
+                 "• **🖼️ Show an old one** brings one back."),
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
                "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
                "• Dress him up with **🛍️ Outfits**, on the same panel.\n"
                "• Get enough done together in a day and he dreams of somewhere that night. See his **📖 Scrapbook**, on the same panel.\n"
                "• **☰ More** > Note has him carry a few words to your partner."),
-    "store": ("🎁", "Store",
-              "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"
-              "• Your partner taps **Fulfilled** on the post in {home} when it happens.\n"
+    "store": ("🎁", "Rewards",
+              "• Tap **🎁 Get** in {rewards} to spend points on a reward.\n"
+              "• Your partner taps **Fulfilled** on the post in {home} when it happens. **⏳ Waiting** in {rewards} lists what's still to come.\n"
               "• Save up together with **☰ More** > Shared goal.\n"
-              "• Make your own rewards with `/store add`."),
+              "• Make your own with **➕ Add a reward** in {rewards}. **✏️ Change or remove** is next to it."),
 }
 
 
