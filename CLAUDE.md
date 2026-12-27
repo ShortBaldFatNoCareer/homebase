@@ -8,6 +8,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - `homebase/cogs/`: the thin Discord layer. A new cog must be added to `COGS` in `homebase/bot.py`.
 - `homebase/ui.py`: shared buttons, views and modals. Always use these, so the members-only check applies.
 - `homebase/charts.py`: graphs. `homebase/assets/wilson/`: his pictures, all drawn by `tools/draw_wilson.mjs`. Edit the script, never the PNGs.
+- `infra/`: the Oracle server as Terraform. `.github/workflows/deploy.yml` applies it and installs the bot. The workflow's log is public, so never print a secret, an address or the bot's log.
 
 ## Rules that prevent real bugs
 - Writes go through `db.tx`. Never `await` inside one.

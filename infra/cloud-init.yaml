@@ -1,0 +1,17 @@
+#cloud-config
+# Runs once, when the server is first made. Later changes here don't reach it.
+package_update: true
+packages: [cron, docker.io, docker-buildx, docker-compose-v2, unattended-upgrades]
+swap:
+  filename: /swapfile
+  size: 2147483648
+write_files:
+  - path: /etc/cron.d/homebase-backup
+    content: |
+      17 * * * * root bash /opt/homebase/infra/backup.sh 2>&1 | logger -t homebase-backup
+  - path: /etc/apt/apt.conf.d/52homebase-reboot
+    content: |
+      Unattended-Upgrade::Automatic-Reboot "true";
+      Unattended-Upgrade::Automatic-Reboot-Time "09:30";
+runcmd:
+  - systemctl enable --now docker
