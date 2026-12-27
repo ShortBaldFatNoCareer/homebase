@@ -73,8 +73,9 @@ def edit(conn, event_id: int, today: date, *, title: str | None = None, day: dat
             new["title"] = _title(title)
         if at is not None:
             new["time"] = _time(at)
-            if new["time"] and not old["time"] and old["days"] > 1:  # it still ends on the same day
-                new["minutes"], new["days"] = (old["days"] - 1) * 1440 + 60, 1
+            if new["time"] and not old["time"] and (old["days"] > 1 or old["minutes"] > 1440):  # it still ends on the same day
+                left = 1440 - int(new["time"][:2]) * 60 - int(new["time"][3:])
+                new["minutes"], new["days"] = (old["days"] - 1) * 1440 + min(60, left), 1
             elif old["time"] and not new["time"]:
                 new["days"] = _span(old)
         if location is not None:

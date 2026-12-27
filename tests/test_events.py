@@ -142,6 +142,11 @@ def test_a_trip_keeps_its_last_day_when_its_time_changes(conn):
     events.edit(conn, event_id, TODAY, at="")
     row = events.get(conn, event_id)
     assert row["days"] == 5 and [d.day for d, _ in events.upcoming(conn, TODAY, 5)] == [13, 14, 15]
+    events.edit(conn, event_id, TODAY, at="11:30pm")
+    events.edit(conn, event_id, TODAY, at="")
+    assert events.get(conn, event_id)["days"] == 5
+    conn.execute("UPDATE events SET date='2027-01-18', days=1, minutes=6300")  # cut to one day in Google
+    assert events.edit(conn, event_id, TODAY, at="9am")[1] == ["Mon Jan 18, all day → Mon Jan 18, 9:00 AM"]
 
 
 def test_a_week_that_ends_as_the_next_one_starts_is_still_reminded_of(conn):
