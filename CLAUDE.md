@@ -37,8 +37,8 @@ The person's instructions and this file win over pstack, including on when to as
 
 ## Working here
 - `pip install -r requirements-dev.txt`, then `python -m pytest -q`. `tests/test_flows.py` drives real discord.py against a fake Discord: add each new flow there.
+- `tests/live.py` runs every command and most buttons against the real server, in temporary rooms it deletes. Start the `live test` workflow on your branch, and add new features there too. Its log is public.
 - Branch, open a PR, wait for checks (tests on Python 3.11 and 3.13, plus the Docker build), then squash-merge. Never push straight to `main`.
 - Write the least code that fully solves the problem. Reuse helpers, and add no options nobody asked for.
 - Have a separate reviewer try to break anything that touches points, money, dates or what people see.
 - The repo may be public: never commit tokens, `.env`, the database, personal photos or details about the household.
-- As of the first release, nothing had run on a live Discord server. Treat first-run problems as likely and check the bot's log.
