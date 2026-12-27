@@ -1,0 +1,61 @@
+# Homebase: design
+
+One Discord bot for a two-person household (a couple), on their private server. Python 3.11+, discord.py 2.x,
+stdlib sqlite3, matplotlib, python-dateutil. No web server, no other services, one process, one SQLite file.
+Audience: two people on phones. Every daily action must be one tap or one short slash command.
+
+## Architecture
+- `homebase/core/*`: ALL rules. Pure Python, no discord import, synchronous, fully tested. Functions take a `sqlite3.Connection` first
+  and an explicit `now: datetime` (aware, household tz) or `today: date` wherever time matters. Never call datetime.now() in core.
+- `homebase/charts.py`: matplotlib (Agg, OO `Figure` API, no pyplot) -> PNG `BytesIO`.
+- `homebase/cogs/*`: thin Discord layer: parse, call core, render embeds/buttons.
+- SQLite calls are sync on the event loop (microseconds at this scale). Chart renders go through `asyncio.to_thread` with plain data, never a connection.
+- Money is integer cents. Dates are ISO text `YYYY-MM-DD`, timestamps ISO text UTC. Discord ids are INTEGER.
+
+## Core rules
+**Members**: `/join` registers a person. Max is not hard-coded, but approvals mean "any member other than the actor". With one member, approvals self-resolve.
+**Points**: append-only `ledger(user_id, delta, kind, ref, note, created_at)`, UNIQUE(kind, ref) where ref not null = idempotency
+  (double taps cannot double pay). Balance = SUM(delta). XP = SUM of earned deltas (never falls when spending). Level from XP: level n needs 50*n*(n-1) XP.
+  Undo/refund are compensating rows, never deletes.
+**Chores**: template (name, points, recurrence, assignee or anyone/rotating) + instances (due date, status open/done/skipped, done_by).
+  One open instance per chore at a time: overdue ones do not pile up. Completing late still earns; no negative points ever.
+  Completing schedules the next instance. Streak = consecutive days with >=1 completed chore/workout.
+**Recurrence**: once | daily | every:N (N days after completion) | weekly:mon,thu | monthly:15 (clamped to month end).
+**Store**: rewards (name, cost, optional stock, optional cooldown days). Buying deducts at once and creates a redemption `pending`;
+  the OTHER person fulfils it, or declines (automatic refund). Buyer can cancel while pending (refund).
+**Shared goal**: a joint pot both contribute points to (e.g. "Weekend trip, 2000 pts").
+**Meals**: weekly plan by date+slot (breakfast/lunch/dinner), optional cook; recipes with ingredients; "add ingredients to grocery list". Marking dinner cooked earns points.
+**Groceries**: shared list with check-off buttons, dedupes case-insensitively, clear bought.
+**Fitness**: log workout (type, minutes, note), optional weight/measurement log (private), weekly workout target per person.
+**Bills**: name, amount (may vary), due rule, autopay flag, who pays; mark paid (records the actual amount); reminders 3 days/1 day/day of/overdue. Monthly spend graph by category.
+**Calendar**: events with date/time/location, optional recurrence; daily agenda; mirrored as a native Discord scheduled event when possible.
+**Projects**: project with tasks (points each), progress bar, notes, status.
+**Photos**: `/photo add` with attachment, caption, optional album/project; bot reposts to #photos; index stores channel+message id
+  (Discord CDN links expire, so refetch the message for a fresh URL).
+**Dashboard**: one auto-updating pinned message in #dashboard: today's chores, dinner, bills due, events, points. Morning digest at a set hour; weekly recap Sunday evening with charts and the week's winner.
+**Achievements**: small fixed list (first chore, 7-day streak, 30-day streak, level 5, 100 chores...) announced once.
+
+## Setup
+`/setup` (Manage Server) creates a category + channels idempotently, stores channel ids in settings, posts the dashboard. Bot needs no privileged intents.
+Backups: daily `sqlite3` online backup kept for 14 days.
+
+## Decisions (settled by two adversarial reviews; these override anything above)
+1. **No pre-approval.** Points land at once and post to #home with an Undo button either person can press for 48 h. Undo is the only dispute mechanism.
+2. **No winner, no ranking.** Recap shows the household total first, then each person against their own past weeks. If the household earns
+   400+ in a Mon-Sun week, each member gets +25 (`bonus`). No negative points, no shaming words. Overdue items collapse to one calm line.
+3. **Caps.** Chores 1-50 pts, max 200 chore pts per person per day (completion still records, pays the remainder or 0). Recurring instances can be done
+   at most 1 day early (daily: not early). Workout: >=10 min to pay, flat 10, once per day, max 5 paid per Mon-Sun week. Hitting own weekly target (1-5) pays +15 once per week.
+   Meals: cooking pays 20 once per date+slot, dinner only. Project tasks 1-20 pts, max 60 per person per week. Bills, photos, weight: never pay.
+   Creating or editing anything with points posts to #home.
+4. **Weight** is self-only: ephemeral replies, no `user` option, keyed on the caller, never on dashboard/digest/recap/feed. `/fit delete_weight` wipes it.
+   Say plainly that whoever runs the bot's computer can read the database file.
+5. **Bills** are reminders and a record. No who-owes-whom. Reminders: 3 days, 1 day, day of, then one line in the digest. Autopay: only a day-of "confirm the amount".
+6. **Away**: `/away` for one person or the household, max 30 days, may start up to 3 days ago. Household away: chores hidden and moved to the return day, streaks freeze.
+   One person away: their streak freezes, rotation skips them, their assigned chores show as "anyone".
+7. **Channels**: #dashboard (bot-only posts), #home (digest, activity, recap, commands), #groceries, #photos. Groups: chore, store, meal, grocery, fit, bill, event, project, photo;
+   top level: /setup /join /me /undo /away /recap. Cut: reward stock and cooldown, albums, body measurements.
+8. **Time**: household day rolls over at 03:00 local. No pings 21:00-08:00. Digest 08:00 (catch-up window 6 h). Recap Sunday 19:00 (until Monday 23:59). Jobs keyed (job, period).
+9. **Security**: GUILD_ID required, max 2 members, every command/button/modal gated on guild + membership. `/join` for the first person needs Manage Server;
+   the second is added by the first with `/join @partner`. Channels visible only to members and the bot. `allowed_mentions` none by default.
+10. Transactions only through `db.tx`. Instances carry `rev`, included in ledger refs and button ids.
+11. Native Discord events mirror only the next occurrence; failure there never affects our own event.
