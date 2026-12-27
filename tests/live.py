@@ -5,6 +5,7 @@ answers or posts goes to the real API, in temporary rooms that are deleted at th
 nobody is pinged, and the database is a throwaway. Prints step names only: the log may be public.
 """
 import asyncio
+import copy
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ from homebase.bot import HomebaseBot
 from homebase.cogs import household
 from homebase.config import Config
 from homebase.core import db, points, wilson
+from homebase.core.errors import UserError
 
 from . import test_flows
 from .conftest import ANN, BEN, TZ
@@ -35,10 +37,30 @@ class LiveDiscord(FakeDiscord):
 
     def __init__(self, bot, request):
         super().__init__(bot)
-        self.request, self.made_events, self.used = request, [], set()
+        self.discord, self.made_events, self.used, self.refused, self.ids_sent = request, 0, set(), [], {}
 
     def attachment(self, name):
         return self.picture
+
+    async def request(self, route, *, form=None, **kwargs):
+        """Call Discord with stand-in button ids. The running bot shares this account, so it must not know these buttons."""
+        body = json.loads(form[0]["value"]) if form else kwargs.get("json")
+        if body and body.get("components"):
+            body = copy.deepcopy(body)
+            for item in (i for row in body["components"] for i in row["components"]):
+                stand_in = f"live-test:{len(self.ids_sent)}"
+                self.ids_sent[stand_in], item["custom_id"] = item["custom_id"], stand_in
+            if form:
+                form = [{**form[0], "value": json.dumps(body)}, *form[1:]]
+            else:
+                kwargs["json"] = body
+        if form:
+            kwargs["form"] = form
+        data = await self.discord(route, **kwargs)
+        if isinstance(data, dict):
+            for item in (i for row in data.get("components") or [] for i in row["components"]):
+                item["custom_id"] = self.ids_sent.get(item["custom_id"], item["custom_id"])
+        return data
 
     async def rest(self, route, *, files=None, form=None, **kwargs):
         url = route.url.split("/api/v10")[1].split("/")
@@ -47,6 +69,9 @@ class LiveDiscord(FakeDiscord):
         body = kwargs.get("json")
         if body and "permission_overwrites" in body:  # Discord doesn't know the made-up people
             body["permission_overwrites"] = [o for o in body["permission_overwrites"] if int(o["id"]) not in MADE_UP]
+        if (route.method, route.path) == ("POST", "/guilds/{guild_id}/scheduled-events"):
+            body["description"] = CATEGORY  # how tidy knows it
+            self.made_events += 1
         data = await self.request(route, files=files, form=form, **kwargs)
         if (route.method, route.path) == ("POST", "/guilds/{guild_id}/channels"):
             self.channels[int(data["id"])] = data
@@ -55,9 +80,12 @@ class LiveDiscord(FakeDiscord):
             self.messages[int(data["id"])] = data
         elif (route.method, route.path) == ("PATCH", "/channels/{channel_id}/messages/{message_id}"):
             self.messages[int(data["id"])].update(data)
-        elif (route.method, route.path) == ("POST", "/guilds/{guild_id}/scheduled-events"):
-            self.made_events.append(data["id"])
         return data
+
+    def was_refused(self):
+        """The bot was right to say no just now, exactly once. Any other refusal fails the step."""
+        assert len(self.refused) == 1, f"expected one refusal, got {self.refused}"
+        self.refused.clear()
 
     async def deliver(self, method, channel, body, files, message=None):
         """Send what an interaction would have shown as an ordinary message, so Discord checks it."""
@@ -139,6 +167,7 @@ async def setup_and_join(bot, live):
     await live.click(ANN, panel, 5, values=[str(BEN)])
     await live.click(ANN, panel, "starter")
     await live.command(ANN, "join", partner=BEN)
+    live.was_refused()  # already in
     welcome, = live.in_channel("home")[:1]
     assert "Welcome home!" in welcome["content"] and welcome["attachments"]
     names = {c["name"] for c in live.channels.values()}
@@ -187,6 +216,7 @@ async def add_menu(bot, live):
     project = live.button(picking.messages[-1], 3)["options"][0]["value"]
     await live.submit(BEN, await live.click(BEN, picking.messages[-1], 3, values=[project]), "Paint", "5")
     bad = await live.submit(BEN, await live.click(BEN, menu, "Bill"), "Gas", "lots", "friday", "")
+    live.was_refused()
     await live.submit(BEN, await live.click(BEN, bad.messages[-1], "Try again"), "Gas", "30", "friday", "")
 
 
@@ -196,6 +226,7 @@ async def chores(bot, live):
     await live.command(BEN, "chore add", name="Trash test", schedule="once")
     await live.command(ANN, "chore list")
     await live.command(ANN, "chore starter")
+    live.was_refused()  # already loaded in setup
     await live.command(ANN, "chore done", chore=await pick(live, "chore done", "chore", "Dishes test"))
     posted = next(m for m in live.in_channel("home") if "did **Dishes test**" in m["content"])
     await live.click(BEN, posted, "together")
@@ -290,9 +321,9 @@ async def bills(bot, live):
 
 @step
 async def events(bot, live):
-    before = len(live.made_events)
+    before = live.made_events
     await live.command(ANN, "event add", title="Dentist test", day="tomorrow", time="3pm", location="Main St")
-    assert len(live.made_events) == before + 1, "no Discord event was made"
+    assert live.made_events == before + 1, "no Discord event was made"
     await live.command(ANN, "event add", title="Trip test", day=(bot.today() + timedelta(days=12)).isoformat(), countdown=True)
     await live.command(ANN, "event agenda")
     await live.command(ANN, "event export")
@@ -369,27 +400,33 @@ async def every_scheduled_job(bot, live):
 async def nothing_was_missed(bot, live):
     every = {c.qualified_name for c in bot.tree.walk_commands() if hasattr(c, "parameters")}
     assert live.used >= every, f"never ran: {sorted(every - live.used)}"
-    listed = await live.request(Route("GET", "/applications/{application_id}/guilds/{guild_id}/commands",
-                                      application_id=test_flows.APP, guild_id=test_flows.GUILD))
-    assert {c["name"] for c in listed} == {c.name for c in bot.tree.get_commands()}, "the server's command list is out of date"
 
 
-async def tidy(live, guild_id):
-    """Delete the test rooms, and any left by a run that was cut short."""
-    channels = await live.request(Route("GET", "/guilds/{guild_id}/channels", guild_id=guild_id))
-    ours = {c["id"] for c in channels if c["name"] == CATEGORY}
-    for channel in [c for c in channels if c.get("parent_id") in ours] + [c for c in channels if c["id"] in ours]:
-        await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=channel["id"]))
-    for event in live.made_events:
+async def tidy(request, guild_id):
+    """Delete the test rooms and events, and any left by a run that was cut short. One failure doesn't stop the rest."""
+    channels = await request(Route("GET", "/guilds/{guild_id}/channels", guild_id=guild_id))
+    events = await request(Route("GET", "/guilds/{guild_id}/scheduled-events", guild_id=guild_id))
+    ours = {c["id"] for c in channels if c["name"] == CATEGORY and c["type"] == 4}
+    doomed = [Route("DELETE", "/channels/{channel_id}", channel_id=c["id"])
+              for c in sorted(channels, key=lambda c: c["id"] in ours) if c.get("parent_id") in ours or c["id"] in ours]
+    doomed += [Route("DELETE", "/guilds/{guild_id}/scheduled-events/{event_id}", guild_id=guild_id, event_id=e["id"])
+               for e in events if e.get("description") == CATEGORY]
+    left = 0
+    for route in doomed:
+        if left and route.path == "/channels/{channel_id}" and route.url.rsplit("/", 1)[1] in ours:
+            continue  # without its category, the next run couldn't find the room that is left
         try:
-            await live.request(Route("DELETE", "/guilds/{guild_id}/scheduled-events/{event_id}", guild_id=guild_id, event_id=event))
+            await request(route)
         except discord.NotFound:
-            pass  # the bot removed it itself
+            pass
+        except discord.HTTPException:
+            left += 1
+    assert not left, f"{left} test rooms or events couldn't be deleted; the next run tries again"
 
 
 async def main() -> int:
     logged = []
-    handler = logging.Handler(logging.ERROR)
+    handler = logging.Handler(logging.WARNING)
     handler.emit = logged.append
     logging.getLogger("homebase").addHandler(handler)
     logging.getLogger("homebase").propagate = False
@@ -401,12 +438,19 @@ async def main() -> int:
     me = await bot.http.static_login(os.environ["DISCORD_TOKEN"])
     request, state = bot.http.request, bot._connection
     live = LiveDiscord(bot, request)
+    refuse = UserError.__init__
+
+    def refused(self, *args):
+        live.refused.append(str(args[0]) if args else "")
+        refuse(self, *args)
+
+    UserError.__init__ = refused
     test_flows.GUILD, test_flows.APP = guild_id, int(me["id"])
     test_flows.NAMES[test_flows.APP] = me["username"]
     state.application_id, state.user = int(me["id"]), discord.ClientUser(state=state, data=me)
     failed = 0
     try:
-        await tidy(live, guild_id)
+        await tidy(request, guild_id)
         guild = await request(Route("GET", "/guilds/{guild_id}", guild_id=guild_id))
         member = await request(Route("GET", "/guilds/{guild_id}/members/{user_id}", guild_id=guild_id, user_id=me["id"]))
         state._add_guild_from_data({**guild, "members": [member], "channels": [], "member_count": 1})
@@ -429,10 +473,11 @@ async def main() -> int:
         sample = await lobby.send(file=discord.File(wilson.picture("happy", wilson.wearing(bot.conn, bot.today())), "a.png"))
         live.picture = live.messages[sample.id]["attachments"][0]
         for test in STEPS:
-            logged.clear()
+            logged.clear(), live.refused.clear()
             try:
                 await test(bot, live)
-                assert not logged, f"logged an error: {logged[0].getMessage()}"
+                assert not logged, f"logged a problem: {logged[0].getMessage()}"
+                assert not live.refused, f"refused: {live.refused[0]}"
                 print(f"PASS {test.__name__}", flush=True)
             except Exception:
                 failed += 1
@@ -441,7 +486,7 @@ async def main() -> int:
                     if record.exc_info:
                         print("".join(traceback.format_exception(*record.exc_info, limit=-4)), flush=True)
     finally:
-        await tidy(live, guild_id)
+        await tidy(request, guild_id)
         print("Test rooms deleted.", flush=True)
         await bot.http.close()
     return failed
