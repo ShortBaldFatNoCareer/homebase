@@ -1,0 +1,232 @@
+"""Bills: a rule per bill, one open instance at a time, reminders and a record of what was paid. No points."""
+import re
+import sqlite3
+from datetime import date, datetime, timedelta
+
+from . import clock, db, recur
+from .errors import UserError
+
+CATEGORIES = ("Housing", "Utilities", "Subscriptions", "Insurance", "Transport", "Other")
+STAGES = (0, 1, 3)  # days before the due date, most urgent first
+UNPAY_WINDOW = timedelta(hours=48)
+MAX_CENTS = 100_000_000
+
+
+def parse_money(text: str) -> int:
+    """'$1,234.56' or '45' -> cents."""
+    match = re.fullmatch(r"\$?\s*(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?", text.strip())
+    if match:
+        cents = int(match[1].replace(",", "")) * 100 + int((match[2] or "").ljust(2, "0"))
+        if cents <= MAX_CENTS:
+            return cents
+    raise UserError(f"I can't read the amount \"{text}\". Try 45 or $1,234.56.")
+
+
+def money(cents: int) -> str:
+    return f"${cents // 100:,}.{cents % 100:02d}"
+
+
+_OPEN = """SELECT i.id, i.bill_id, i.due, i.cents, i.rev, b.name, b.category, b.payer, b.autopay, b.rule
+           FROM bill_instances i JOIN bills b ON b.id=i.bill_id WHERE i.status='open' AND b.active=1"""
+
+
+def open_instances(conn) -> list:
+    return conn.execute(f"{_OPEN} ORDER BY i.due, b.name").fetchall()
+
+
+def active_bills(conn) -> list:
+    return conn.execute("SELECT * FROM bills WHERE active=1 ORDER BY name").fetchall()
+
+
+def instance(conn, instance_id: int):
+    row = conn.execute("""SELECT i.*, b.name, b.payer, b.autopay, b.active FROM bill_instances i
+                          JOIN bills b ON b.id=i.bill_id WHERE i.id=?""", (instance_id,)).fetchone()
+    if row is None:
+        raise UserError("I can't find that bill any more.")
+    return row
+
+
+def get(conn, bill_id: int):
+    row = conn.execute("SELECT * FROM bills WHERE id=? AND active=1", (bill_id,)).fetchone()
+    if row is None:
+        raise UserError("I can't find that bill any more.")
+    return row
+
+
+def _category(conn, text: str) -> str:
+    text = text.strip()[:40] or "Other"
+    used = [r[0] for r in conn.execute("SELECT DISTINCT category FROM bills")]
+    return next((c for c in [*CATEGORIES, *used] if c.lower() == text.lower()), text)
+
+
+def _check(conn, name: str, cents: int, payer: int | None) -> None:
+    if not name:
+        raise UserError("The bill needs a name.")
+    if not 0 <= cents <= MAX_CENTS:
+        raise UserError("That amount is out of range.")
+    if payer is not None and not conn.execute("SELECT 1 FROM members WHERE user_id=?", (payer,)).fetchone():
+        raise UserError("The payer needs to be someone in the household.")
+
+
+def add(conn, name: str, cents: int, rule: str, start: date, *, category: str = "Other",
+        payer: int | None = None, autopay: bool = False) -> int:
+    """The first due date is on or after `start`."""
+    name, rule = name.strip()[:60], recur.parse(rule)
+    _check(conn, name, cents, payer)
+    with db.tx(conn):
+        try:
+            bill_id = conn.execute("INSERT INTO bills(name,cents,category,rule,payer,autopay) VALUES(?,?,?,?,?,?)",
+                                   (name, cents, _category(conn, category), rule, payer, int(autopay))).lastrowid
+        except sqlite3.IntegrityError:
+            raise UserError(f"There's already a bill called {name}.") from None
+        conn.execute("INSERT INTO bill_instances(bill_id,due,cents) VALUES(?,?,?)",
+                     (bill_id, recur.on_or_after(rule, start).isoformat(), cents))
+    return bill_id
+
+
+def edit(conn, bill_id: int, today: date, *, name: str | None = None, cents: int | None = None, rule: str | None = None,
+         start: date | None = None, category: str | None = None, payer: int | None = None, autopay: bool | None = None) -> None:
+    """None leaves a field as it is. A new rule or start date moves the open instance."""
+    with db.tx(conn):
+        old = get(conn, bill_id)
+        new_name = old["name"] if name is None else name.strip()[:60]
+        new_cents = old["cents"] if cents is None else cents
+        new_rule = old["rule"] if rule is None else recur.parse(rule)
+        new_payer = old["payer"] if payer is None else payer
+        _check(conn, new_name, new_cents, new_payer)
+        try:
+            conn.execute("UPDATE bills SET name=?, cents=?, category=?, rule=?, payer=?, autopay=? WHERE id=?",
+                         (new_name, new_cents, old["category"] if category is None else _category(conn, category), new_rule,
+                          new_payer, old["autopay"] if autopay is None else int(autopay), bill_id))
+        except sqlite3.IntegrityError:
+            raise UserError(f"There's already a bill called {new_name}.") from None
+        row = conn.execute("SELECT * FROM bill_instances WHERE bill_id=? AND status='open'", (bill_id,)).fetchone()
+        if row:
+            due = date.fromisoformat(row["due"])
+            if start is not None or new_rule != old["rule"]:
+                due = recur.on_or_after(new_rule, start or due)
+            try:
+                conn.execute("UPDATE bill_instances SET due=?, cents=? WHERE id=? AND status='open'",
+                             (due.isoformat(), new_cents, row["id"]))
+            except sqlite3.IntegrityError:
+                raise UserError("That bill already has a record for that date. Pick another day.") from None
+        elif start is not None:
+            conn.execute("INSERT OR IGNORE INTO bill_instances(bill_id,due,cents) VALUES(?,?,?)",
+                         (bill_id, recur.on_or_after(new_rule, start).isoformat(), new_cents))
+        reconcile(conn, today)
+
+
+def remove(conn, bill_id: int) -> str:
+    """History stays; the open instance is closed."""
+    with db.tx(conn):
+        name = get(conn, bill_id)["name"]
+        conn.execute("UPDATE bills SET active=0 WHERE id=?", (bill_id,))
+        conn.execute("UPDATE bill_instances SET status='skipped', rev=rev+1 WHERE bill_id=? AND status='open'", (bill_id,))
+    return name
+
+
+def reconcile(conn, today: date) -> None:
+    with db.tx(conn):
+        rows = conn.execute("""SELECT id, rule, cents FROM bills b WHERE active=1
+                               AND NOT EXISTS (SELECT 1 FROM bill_instances WHERE bill_id=b.id AND status='open')""").fetchall()
+        for bill in rows:
+            last = conn.execute("SELECT MAX(due) FROM bill_instances WHERE bill_id=?", (bill["id"],)).fetchone()[0]
+            if last:
+                # counted from the due date, so paying early or late never shifts the schedule
+                due = recur.next_after(bill["rule"], date.fromisoformat(last), date.fromisoformat(last))
+            else:
+                due = recur.on_or_after(bill["rule"], today)
+            if due:
+                conn.execute("INSERT OR IGNORE INTO bill_instances(bill_id,due,cents) VALUES(?,?,?)",
+                             (bill["id"], due.isoformat(), bill["cents"]))
+
+
+def pay(conn, instance_id: int, rev: int, user_id: int, cents: int | None, now: datetime) -> dict:
+    """Mark paid. `cents` None means the expected amount."""
+    if cents is not None and not 0 <= cents <= MAX_CENTS:
+        raise UserError("That amount is out of range.")
+    today = clock.household_day(now)
+    with db.tx(conn):
+        done = conn.execute(
+            """UPDATE bill_instances SET status='paid', paid_cents=COALESCE(?,cents), paid_by=?, paid_on=?, rev=rev+1
+               WHERE id=? AND status='open' AND rev=?""", (cents, user_id, today.isoformat(), instance_id, rev)).rowcount
+        if not done:
+            raise UserError("That one is already taken care of.")
+        db.set_setting(conn, f"bill_paid_at:{instance_id}", clock.utc_text(now))
+        reconcile(conn, today)
+        row = instance(conn, instance_id)
+        nxt = conn.execute("SELECT due FROM bill_instances WHERE bill_id=? AND status='open'", (row["bill_id"],)).fetchone()
+    return {"id": instance_id, "bill_id": row["bill_id"], "rev": row["rev"], "name": row["name"], "cents": row["paid_cents"],
+            "due": date.fromisoformat(row["due"]), "next_due": date.fromisoformat(nxt[0]) if nxt else None}
+
+
+def unpay(conn, instance_id: int, now: datetime) -> str:
+    with db.tx(conn):
+        row = instance(conn, instance_id)
+        if row["status"] != "paid" or not row["active"]:
+            raise UserError("There's no payment to undo there.")
+        paid_at = db.get_setting(conn, f"bill_paid_at:{instance_id}")
+        if not paid_at or now - datetime.fromisoformat(paid_at) > UNPAY_WINDOW:
+            raise UserError("Payments can only be undone for 48 hours.")
+        conn.execute("DELETE FROM bill_instances WHERE bill_id=? AND status='open' AND due>?", (row["bill_id"], row["due"]))
+        conn.execute("""UPDATE bill_instances SET status='open', paid_cents=NULL, paid_by=NULL, paid_on=NULL, rev=rev+1
+                        WHERE id=? AND status='paid'""", (instance_id,))
+    return row["name"]
+
+
+def skip(conn, instance_id: int, rev: int, today: date) -> str:
+    with db.tx(conn):
+        if not conn.execute("UPDATE bill_instances SET status='skipped', rev=rev+1 WHERE id=? AND status='open' AND rev=?",
+                            (instance_id, rev)).rowcount:
+            raise UserError("That one is already taken care of.")
+        reconcile(conn, today)
+        return instance(conn, instance_id)["name"]
+
+
+def summary(conn, today: date) -> list[str]:
+    overdue, soon = [], []
+    for row in open_instances(conn):
+        due = date.fromisoformat(row["due"])
+        if due < today:
+            overdue.append(f"{row['name']} ({due:%b} {due.day})")
+        elif due <= today + timedelta(days=7):
+            when = "today" if due == today else "tomorrow" if due == today + timedelta(days=1) else f"{due:%a %b} {due.day}"
+            soon.append(f"🧾 {row['name']} {money(row['cents'])}, due {when}")
+    return ([f"🧾 Still open: {', '.join(overdue)}"] if overdue else []) + soon
+
+
+def monthly_by_category(conn, today: date, months: int = 6) -> dict[str, dict[str, int]]:
+    out = {}
+    for back in range(months - 1, -1, -1):
+        year, month = divmod(today.year * 12 + today.month - 1 - back, 12)
+        out[f"{year}-{month + 1:02d}"] = {}
+    rows = conn.execute("""SELECT substr(i.paid_on,1,7) m, b.category c, SUM(i.paid_cents) s FROM bill_instances i
+                           JOIN bills b ON b.id=i.bill_id WHERE i.status='paid' GROUP BY m, c""")
+    for row in rows:
+        if row["m"] in out:
+            out[row["m"]][row["c"]] = row["s"]
+    return out
+
+
+def _sent_key(reminder: dict) -> str:
+    return f"bill_reminder:{reminder['instance_id']}:{reminder['due'].isoformat()}:{reminder['stage']}"
+
+
+def reminders(conn, today: date) -> list[dict]:
+    """Unsent reminders. Only the most urgent stage reached counts, so downtime never causes a burst."""
+    out = []
+    for row in open_instances(conn):
+        due = date.fromisoformat(row["due"])
+        left = (due - today).days
+        stage = next((s for s in STAGES if left <= s), None)
+        if left < 0 or stage is None or (row["autopay"] and stage != 0):
+            continue
+        reminder = {"instance_id": row["id"], "bill_id": row["bill_id"], "rev": row["rev"], "name": row["name"],
+                    "cents": row["cents"], "due": due, "stage": stage, "payer": row["payer"], "autopay": bool(row["autopay"])}
+        if db.get_setting(conn, _sent_key(reminder)) is None:
+            out.append(reminder)
+    return out
+
+
+def mark_reminded(conn, reminder: dict) -> None:
+    db.set_setting(conn, _sent_key(reminder), 1)

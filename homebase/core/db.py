@@ -80,7 +80,9 @@ CREATE TABLE photos (
   project_id INTEGER REFERENCES projects(id), added_by INTEGER NOT NULL, local_date TEXT NOT NULL, missing INTEGER NOT NULL DEFAULT 0);
 """
 
-MIGRATIONS = [SCHEMA]  # append new scripts; never edit a released one
+WILSON_SCHEMA = "CREATE TABLE wilson_items (code TEXT PRIMARY KEY, bought_by INTEGER NOT NULL, bought_on TEXT NOT NULL)"
+
+MIGRATIONS = [SCHEMA, WILSON_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

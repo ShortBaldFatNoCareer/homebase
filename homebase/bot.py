@@ -15,7 +15,7 @@ from .core.errors import UserError
 
 log = logging.getLogger("homebase")
 
-COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "dashboard"]
+COGS = ["household", "chores", "store", "meals", "groceries", "fitness", "bills", "events", "projects", "photos", "wilson", "dashboard"]
 CHANNELS = ("dashboard", "home", "groceries", "photos")
 OPEN_COMMANDS = {"setup", "join"}  # usable before you are a member; they do their own checks
 

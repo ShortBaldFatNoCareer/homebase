@@ -1,0 +1,42 @@
+import warnings
+from datetime import date, timedelta
+
+import pytest
+
+from homebase import charts
+
+DAY = date(2027, 1, 11)
+LONG = "Alexandria Montgomery-Vandersloot with a $5 and $10 name 🌱" * 3
+
+
+def is_png(buffer):
+    return buffer.getvalue()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+@pytest.mark.parametrize("chart,data", [
+    (charts.points_by_day, {}),
+    (charts.points_by_day, {LONG: {DAY: 0}}),
+    (charts.points_by_day, {"_ann": {DAY: 10}}),
+    (charts.points_by_day, {LONG: {DAY + timedelta(i): i for i in range(40)}, "Ben": {}}),
+    (charts.workout_minutes, {}),
+    (charts.workout_minutes, {LONG: {DAY: 30}}),
+    (charts.bill_spend, {}),
+    (charts.bill_spend, {"2027-01": {}}),
+    (charts.bill_spend, {"2027-01": {f"$cat {i}": 100 * i for i in range(12)} | {"Other": 5}}),
+    (charts.weight_trend, []),
+    (charts.weight_trend, [(DAY, 180.0)]),
+    (charts.weight_trend, [(DAY, 180.0), (DAY + timedelta(1), 180.0)]),
+    (charts.project_progress, []),
+    (charts.project_progress, [(LONG, 0, 0)] * 25),
+    (charts.earnings_mix, {}),
+    (charts.earnings_mix, {"chore": 0}),
+    (charts.earnings_mix, {f"kind{i}": i for i in range(20)}),
+])
+def test_edge_cases_render(chart, data):
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", UserWarning)  # missing glyphs and collapsed layouts
+        assert is_png(chart(data))
+
+
+def test_targets():
+    assert is_png(charts.workout_minutes({"Ann": {DAY: 30}}, {"Ann": 90}))
