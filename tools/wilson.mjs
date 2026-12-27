@@ -163,8 +163,7 @@ export function nap(m,o){ // curled up on his side, chin on the floor
  // his bandana has slid round to the shoulder, where it shows
  +(BANDANAS[o]?`<clipPath id="${k}"><path d="${B}"/></clipPath><g clip-path="url(#${k})"><g transform="translate(432,500) rotate(-78) scale(1.1) translate(-400,-420)">${neck(o)}</g></g>`:'')
  +limb('M424,590 L404,630',402,644)
- +(o==='bowtie'?`<g transform="translate(462,546) rotate(-20) scale(.85) translate(-400,-454)">${neck(o)}</g>`:'')
- +`<g transform="translate(-86,222) scale(.9) rotate(-5 400 260)">${head(m,o,{nap:true})}</g>`;}
+ +`<g transform="translate(-86,222) scale(.9) rotate(-5 400 260)">${o==='bowtie'?`<g transform="translate(40,26) scale(.9)">${neck(o)}</g>`:''}${head(m,o,{nap:true})}</g>`;}
 export function loaf(m,o,face){ // lying down facing you, front paws out
  return `<g transform="translate(34,-2)">${tail(18)}</g>`+patch('M186,610 C170,480 262,410 400,410 C538,410 630,480 614,610 C606,664 194,664 186,610Z',`<path d="M520,400 C500,450 520,500 560,520 C590,540 580,600 610,660 L680,660 L680,400Z M250,400 C290,440 270,500 230,512 C200,524 204,560 170,570 L150,400Z" fill="${D}"/>`+hair(['M560,470 C590,490 600,530 598,570'],DS))
  +hair(['M236,572 q22,24 14,58','M564,572 q-22,24 -14,58'],WS)
@@ -178,6 +177,6 @@ export function run(m,o,{gait=0,...face}={}){ // full gallop to the left
  return `<g transform="translate(128,-134)">${tail(-2)}</g>`+front(limb('M420,540 C410,580 380,606 340,618',326,624,20,true))+hind(limb('M610,520 C620,574 650,606 700,612',716,614,-22,true))
  +patch('M250,400 C350,362 560,372 650,404 C716,430 722,510 680,550 C620,584 470,590 390,582 C290,572 226,490 250,400Z',`<path d="M430,350 C440,430 520,450 580,452 C640,456 650,500 640,540 C690,560 760,520 740,420 L640,340Z" fill="${D}"/>`+hair(['M520,398 C560,404 610,414 650,446','M560,388 C610,398 660,420 688,464'],DS))
  +path('M236,300 L396,300 C404,350 420,376 440,392 L262,470 C238,440 232,380 236,300Z',W,'none',0)
- +(o==='sweater'?jumper('M250,400 C340,364 520,364 600,382 C626,440 624,520 604,580 C540,592 450,592 390,584 C290,574 226,490 250,400Z',200,620,[420,470,520]):'')
- +front(limb('M350,520 C330,560 290,574 250,574',234,578,18))+hind(limb('M656,500 C676,552 716,570 772,564',788,562,-32))
+ +(o==='sweater'?jumper('M250,400 C340,364 480,360 556,374 Q612,480 560,585 C500,590 450,590 390,584 C290,574 226,490 250,400Z',200,620,[410,460,510])+st('M556,376 Q612,480 560,583','#2b7a5b',22):'')
+ +front(limb('M350,520 C330,560 290,574 250,574',234,578,18)+(o==='sweater'?`<path d="M352,512 C338,546 316,562 288,570" fill="none" stroke="#2b7a5b" stroke-width="76"/><path d="M354,508 C340,542 322,554 304,561" fill="none" stroke="#3fa37c" stroke-width="66"/><circle cx="354" cy="506" r="38" fill="#3fa37c"/>${st('M330,508 l14,17 l16,-17 l16,17','#ffd98a',9)}`:''))+hind(limb('M656,500 C676,552 716,570 772,564',788,562,-32))
  +`<g transform="translate(${o==='bowtie'?'-96,0':'-24,60) scale(.85'})">${neck(o)}</g><g transform="translate(-96,0)">${head(m,o,{turn:-15,look:[-5,1],...face})}</g>`;}
