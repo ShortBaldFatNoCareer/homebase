@@ -2951,9 +2951,11 @@ def test_each_person_decides_what_the_other_sees(run):
         def told():
             return str([(m["content"], m["embeds"], m["components"]) for m in fake.messages.values() if not m["flags"] & 64])
 
+        await gym(bot, fake), await redraw(bot, fake)
         everything = told()
         await fake.click(ANN, (await fake.click(ANN, await redraw(bot, fake), "Undo")).messages[-1], "Yes")
         await gym(bot, fake), await redraw(bot, fake)
+        assert "Ann: Workout, 45 min" in everything and "Ann: Workout, 45 min" not in told()
         everything += told()
         for secret in ("ecret", "Hidden day", "185", "Cake", "451", "154.5", "glasses"):
             assert secret not in everything, secret

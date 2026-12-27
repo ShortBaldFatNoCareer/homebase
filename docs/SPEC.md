@@ -26,7 +26,7 @@ Audience: two people on phones. Every daily action must be one tap or one short 
 **Shared goal**: a joint pot both contribute points to (e.g. "Weekend trip, 2000 pts").
 **Meals**: weekly plan by date+slot (breakfast/lunch/dinner), optional cook; recipes with ingredients; "add ingredients to grocery list". Marking dinner cooked earns points.
 **Groceries**: shared list with check-off buttons, dedupes case-insensitively, clear bought.
-**Fitness**: log workout (type, minutes, note), optional weight/measurement log (private), weekly workout target per person, a workout plan and a food log (23).
+**Fitness**: log workout (type, minutes, note), optional weight/measurement log (private), weekly workout target per person, a workout plan and a food log (24).
 **Bills**: name, amount (may vary), due rule, autopay flag, who pays; mark paid (records the actual amount); reminders 3 days/1 day/day of/overdue. Monthly spend graph by category.
 **Calendar**: events with date/time/location, optional recurrence; daily agenda; mirrored as a native Discord scheduled event when possible.
 **Projects**: project with tasks (points each), progress bar, notes, status.
