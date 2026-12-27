@@ -16,6 +16,8 @@ def run(conn, db_path, user_id: int) -> bool:
     """True if it cleared anything now. Raises, with nothing changed, if the copy can't be made."""
     if db.get_setting(conn, DONE):
         return False
+    if not conn.execute("SELECT 1 FROM members WHERE user_id=?", (user_id,)).fetchone():
+        raise RuntimeError("the server's owner isn't in the house, so nothing was cleared")
     folder = Path(db_path).parent / "backups"
     folder.mkdir(exist_ok=True)
     copy = folder / "before-fresh-start.db"

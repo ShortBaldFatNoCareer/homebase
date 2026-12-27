@@ -60,6 +60,8 @@ def test_what_was_logged_after_asking_stays(house):
 def test_nothing_is_cleared_without_a_copy(house):
     conn, folder = house
     points.earn(conn, ANN, 5, "chore", "one", "", ASKED - timedelta(hours=1))
+    with pytest.raises(RuntimeError, match="isn't in the house"):
+        fresh_start.run(conn, folder / "homebase.db", None)
     (folder / "backups").write_text("in the way")
     with pytest.raises(OSError):
         fresh_start.run(conn, folder / "homebase.db", ANN)
