@@ -1,0 +1,34 @@
+# Homebase
+
+A private Discord bot for a two-person household, themed around their dog Wilson. Read `docs/SPEC.md` (the Decisions section wins over the rest)
+before changing rules, and `docs/SERVER_PLAN.md` before changing what people see.
+
+## Layout
+- `homebase/core/`: all the rules. Pure Python, no discord import. Functions take `conn` first, and `now` or `today` when time matters.
+- `homebase/cogs/`: the thin Discord layer. A new cog must be added to `COGS` in `homebase/bot.py`.
+- `homebase/ui.py`: shared buttons, views and modals. Always use these, so the members-only check applies.
+- `homebase/charts.py`: graphs. `homebase/assets/wilson/`: his pictures, all drawn by `tools/draw_wilson.mjs`. Edit the script, never the PNGs.
+
+## Rules that prevent real bugs
+- Writes go through `db.tx`. Never `await` inside one.
+- Points only change through `points.earn`, `spend` and `reverse`. Every ledger `ref` is unique, and undo bumps `rev`, so nothing pays twice.
+- Database changes: append a script to `MIGRATIONS` in `core/db.py`. Never edit an existing one.
+- Buttons on lasting messages are `GatedButton`s registered with `bot.add_dynamic_items`, so they survive a restart.
+- `defer()` before charts, uploads or fetches. Discord allows 3 seconds.
+- Raise `UserError` with a friendly sentence for anything a person can cause.
+- Weight is private: self-only replies, never in a post, the dashboard or a recap.
+
+## Product rules
+- Tap first. Every daily action has a button, and people should never need to remember a command.
+- Quiet: no pings from 9 PM to 8 AM, and posts are silent unless someone needs to act.
+- Kind: no ranking the two people, no guilt, no lost points for missed chores.
+- Wilson is a small black and white dog with a white blaze, long black ears, a pale scruffy muzzle, a feathery white tail and a bandana for every season.
+  He is never sad, hungry, sick or disappointed. On a slow day he naps.
+
+## Working here
+- `pip install -r requirements-dev.txt`, then `python -m pytest -q`. `tests/test_flows.py` drives real discord.py against a fake Discord: add each new flow there.
+- Branch, open a PR, wait for checks (tests on Python 3.11 and 3.13, plus the Docker build), then squash-merge. Never push straight to `main`.
+- Write the least code that fully solves the problem. Reuse helpers, and add no options nobody asked for.
+- Have a separate reviewer try to break anything that touches points, money, dates or what people see.
+- The repo may be public: never commit tokens, `.env`, the database, personal photos or details about the household.
+- As of the first release, nothing had run on a live Discord server. Treat first-run problems as likely and check the bot's log.
