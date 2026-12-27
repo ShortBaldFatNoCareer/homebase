@@ -346,7 +346,7 @@ MEASURES = {  # what the points of exercise_trend are: (how the latest is writte
 
 
 def exercise_trend(name: str, unit: str, points: list[tuple[date, float]]) -> BytesIO:
-    title = _plain(name)[:36].strip() or "Exercise"
+    title = drawable(name)[:36].strip() or "Exercise"
     return weight_trend(points, title, *MEASURES[unit]) if points else _empty(title, "Not logged yet")
 
 
