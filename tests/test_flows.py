@@ -424,7 +424,7 @@ def test_join_before_setup_and_strangers_are_refused(run):
         assert await fake._send(4, STRANGER, fake._command_data("chore done", {"chore": ""})) is not None
         await bot.get_cog("Dashboard").refresh()
         dashboard = fake.in_channel("dashboard")[0]
-        for label in ("Treat", "Pet", "Store", "Grocery list", "Log workout"):
+        for label in ("Wilson", "Add", "Store", "Grocery list", "Log workout"):
             reply = await fake.click(STRANGER, dashboard, label)
             assert "private household bot" in reply.text and reply.ephemeral, label
 
@@ -643,7 +643,7 @@ def test_wilson_shop_and_dashboard_refresh(run):
         assert len(fake.in_channel("dashboard")) == 1 and len(dashboard["attachments"]) == 1
         seen = await fake.command(ANN, "wilson see")
         await fake.click(ANN, seen.messages[-1], "Pet")
-        await fake.click(ANN, dashboard, "Treat")
+        await fake.click(ANN, dashboard, "Wilson")
         await fake.click(ANN, dashboard, "Store")
         await fake.click(ANN, dashboard, "Grocery list")
         shop = await fake.command(ANN, "wilson shop")

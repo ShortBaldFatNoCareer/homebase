@@ -110,7 +110,7 @@ def test_full_dashboard_stays_inside_discord_limits(conn, quiet_modules):
     embed, view = asyncio.run(run())
     assert len(embed) <= 6000 and all(len(f.value) <= 1024 and len(f.name) <= 256 for f in embed.fields)
     rows = view.to_components()
-    assert len(view.children) == 20 and len(rows) == 4 and len(rows[-1]["components"]) == 5
+    assert len(view.children) == 22 and len(rows) == 5 and len(rows[3]["components"]) == 5
 
 
 def test_household_away_hides_chores(conn, quiet_modules):
@@ -121,7 +121,7 @@ def test_household_away_hides_chores(conn, quiet_modules):
         return dashboard.dashboard_embed(conn, TODAY), dashboard.dashboard_view(conn, TODAY)
 
     embed, view = asyncio.run(run())
-    assert not any("Chores" in f.name for f in embed.fields) and len(view.children) == 5
+    assert not any("Chores" in f.name for f in embed.fields) and len(view.children) == 7
     assert not any("chore:done" in i for i in custom_ids(view))
 
 

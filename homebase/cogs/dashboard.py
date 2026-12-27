@@ -14,8 +14,10 @@ from .chores import DoneButton
 from .fitness import LogWorkoutButton
 from .groceries import OpenListButton
 from .photos import wilson_url
+from .notes import NoteButton
+from .quick import AddButton, HelpButton
 from .store import OpenStoreButton
-from .wilson import PetButton, TreatButton, wilson_file
+from .wilson import WilsonButton, wilson_file
 
 log = logging.getLogger("homebase")
 
@@ -97,10 +99,12 @@ def dashboard_view(conn, today: date) -> discord.ui.View:
     if not away.household_away(conn, today):
         buttons = [DoneButton(c["id"], c["rev"], c["name"])
                    for c in chores.due(conn, today)[:MAX_DONE_BUTTONS]]
-    shortcuts = [LogWorkoutButton(), OpenListButton(), OpenStoreButton(), TreatButton(), PetButton()]
-    for button in shortcuts:
-        button.row = 3  # always their own row, under up to three rows of chores
-    return ui.persistent(*buttons, *shortcuts)
+    daily = [WilsonButton(), AddButton(), LogWorkoutButton(), OpenListButton(), OpenStoreButton()]
+    extras = [NoteButton(), HelpButton()]
+    for row, group in ((3, daily), (4, extras)):  # their own rows, under up to three rows of chores
+        for button in group:
+            button.row = row
+    return ui.persistent(*buttons, *daily, *extras)
 
 
 def digest_embed(conn, today: date) -> discord.Embed:
