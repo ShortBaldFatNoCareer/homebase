@@ -11,6 +11,7 @@ from datetime import date, datetime, timedelta
 from . import away, clock, db, fitness, prefs
 from .errors import UserError
 
+_EDGES = " :,-–•"
 UNITS = {"reps": (100, ""), "sec": (600, "s"), "min": (300, " min")}  # the most in one set, and how it's written
 SET_MINUTES = {"reps": 2.5, "sec": 1.5}  # with the rest after it
 MOST_DAYS, MOST_EXERCISES, MOST_LIFTS, MOST_SETS, MOST_NAME, MOST_TEXT, MOST_TENTHS = 7, 12, 20, 10, 40, 3000, 15000
@@ -18,6 +19,13 @@ MOST_DAYS, MOST_EXERCISES, MOST_LIFTS, MOST_SETS, MOST_NAME, MOST_TEXT, MOST_TEN
 _UNIT = r"\s*(s|secs?|seconds?|mins?|minutes?)?"
 _EXERCISE = re.compile(r"(.+?)\s+(?:(\d{1,4})\s*[x×]\s*)?(\d{1,4})(?:\s*(?:-|–|to)\s*(\d{1,4}))?" + _UNIT, re.IGNORECASE)
 _HALF_READ = re.compile(r".*\d\s*(?:[x×]|to)", re.IGNORECASE)  # a name that ends like this has taken part of the numbers
+# the other ways people write a line, turned into ours
+_BULLET = re.compile(r"^(?:[•*–-]\s*|\d{1,2}[.)]\s+)")
+_SETS = re.compile(r"(\d)\s*sets?\s*(?:of|[x×,])?\s*(?=\d)", re.IGNORECASE)
+_REPS = re.compile(r"(\d)\s*reps?\b\.?", re.IGNORECASE)
+_SIDE = re.compile(r"(?:\s*/\s*|\s+(?:per|each|a)\s+)(side|leg|arm)$", re.IGNORECASE)
+_FIRST = re.compile(r"(\d{1,2}\s*[x×]\s*\d{1,4}(?:\s*(?:-|–|to)\s*\d{1,4})?(?:\s*(?:secs?|seconds?|s|mins?|minutes?))?)\s+(\D.*)", re.IGNORECASE)
+_POUNDS = re.compile(r"@|\d\s*(?:lbs?|pounds?|kgs?|kilos?)\b", re.IGNORECASE)
 _WEIGHT = re.compile(r"(\d{1,5}(?:\.\d)?)\s*(?:lbs?|pounds?)\s*[x×]\s*(.+)", re.IGNORECASE)
 _COUNT = re.compile(r"(\d{1,4})" + _UNIT, re.IGNORECASE)
 
@@ -80,7 +88,7 @@ def _quote(line: str) -> str:
 
 
 def _name(text: str, line: str) -> str:
-    name = text.strip(" :,-–•")  # with the bullet of a pasted list
+    name = text.strip(_EDGES)  # with the bullet of a pasted list
     if not name or len(name) > MOST_NAME or name.replace(" ", "").isdigit():
         raise UserError(f"{_quote(line)} needs a name of up to {MOST_NAME} characters, and not only a number.")
     return name
@@ -103,8 +111,16 @@ def _once(names: list[str]) -> None:
 
 def _exercise(line: str) -> Exercise | None:
     """None when it doesn't read as an exercise."""
-    match = _EXERCISE.fullmatch(line)
-    if not match or not (match[2] or match[5]) or _HALF_READ.fullmatch(name := _name(match[1], line)):
+    text = _REPS.sub(r"\1", _SETS.sub(r"\1x", _BULLET.sub("", line, count=1)))
+    side = _SIDE.search(text)
+    text = text[:side.start()] if side else text
+    if first := _FIRST.fullmatch(text):
+        text = f"{first[2]} {first[1]}"
+    match = _EXERCISE.fullmatch(text)
+    if not match or not (match[2] or match[5]):
+        return None
+    name = _name(f"{match[1].strip(_EDGES)} each {side[1].lower()}" if side else match[1], line)
+    if _HALF_READ.fullmatch(name):
         return None
     sets, low, unit = int(match[2] or 1), int(match[3]), _unit(match[5])
     high = int(match[4] or low)
@@ -119,7 +135,13 @@ def parse(text: str) -> tuple[Day, ...]:
 
     Plans are kept as text, so a change here must still read every plan that someone has saved.
     """
-    blocks = [list(block) for filled, block in itertools.groupby(_tidy(text), key=bool) if filled]
+    blocks = []
+    for filled, lines in itertools.groupby(_tidy(text), key=bool):
+        block = list(lines)
+        if filled and blocks and _exercise(block[0]):  # a blank line inside a day, not before a new one
+            blocks[-1] += block
+        elif filled:
+            blocks.append(block)
     if not 1 <= len(blocks) <= MOST_DAYS:
         raise UserError(f"A plan has 1 to {MOST_DAYS} days, with a blank line between them.")
     days = []
@@ -131,6 +153,8 @@ def parse(text: str) -> tuple[Day, ...]:
             raise UserError(f'{_quote(title)} needs 1 to {MOST_EXERCISES} exercises under it, one on each line, like "Squat 3x8-12".')
         exercises = []
         for line in rest:
+            if _POUNDS.search(line):
+                raise UserError(f"Leave the weight out of {_quote(line)}, like \"Squat 3x8-12\". You add weights when you log the workout.")
             if (exercise := _exercise(line)) is None:
                 raise UserError(f'I can\'t read {_quote(line)}. Write it like "Squat 3x8-12", "Plank 3x30s" or "Walk 20 min".')
             exercises.append(exercise)
@@ -191,7 +215,10 @@ def get(conn, user_id: int) -> Plan | None:
 
 
 def _clean(name: str, body: str) -> tuple[str, str]:
-    body = render(parse(body))
+    days = parse(body)
+    body = render(days)
+    if parse(body) != days:
+        raise UserError('I can\'t keep that plan the way it\'s written. Try lines like "Squat 3x8-12", with a simple name for each day.')
     if len(body) > MOST_TEXT:
         raise UserError(f"That plan is {len(body)} characters long, and I can keep {MOST_TEXT}.")
     return " ".join(name.split())[:MOST_NAME] or "My plan", body

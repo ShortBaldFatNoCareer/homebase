@@ -2698,7 +2698,7 @@ def test_a_workout_plan_is_picked_and_followed_by_tapping(run):
 
         picking = await fake.click(ANN, room, "My plan")
         picked = picking.messages[-1]
-        assert picking.ephemeral and values(picked) == [*plans.STARTERS, "own"]
+        assert picking.ephemeral and values(picked) == [*plans.STARTERS] and labels(picked)[0] == "Write or paste my own"
         await fake.click(ANN, picked, 3, values=["dumbbells"])
         assert "Goblet squat 3x8-12" in words(picked) and "not medical advice" in words(picked) and plans.get(bot.conn, ANN) is None
         assert [o["value"] for o in fake.button(picked, 3)["options"] if o["default"]] == ["0", "2", "4"]
@@ -2765,8 +2765,8 @@ def test_a_plan_is_written_changed_swapped_and_removed(run):
         await household(fake)
         room = await gym(bot, fake)
         mine = (await fake.click(BEN, room, "My plan")).messages[-1]
-        form = await fake.click(BEN, mine, 3, values=["own"])
-        assert plans.parse(boxes(form)[1])  # the example it starts with is a plan
+        assert plans.parse(words(mine).split("```")[1])  # the example is a plan
+        form = await fake.click(BEN, mine, "paste my own")
         typed = "Push\nPush-up 3x8-12\nBench 60"
         bad = await fake.submit(BEN, form, "Ben's", typed)
         assert 'read "Bench 60"' in bad.text and plans.get(bot.conn, BEN) is None

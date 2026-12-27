@@ -100,11 +100,11 @@ def test_any_text_that_reads_as_a_plan_is_written_back_the_same():
     for _ in range(20000):
         text = "Day\n" + " ".join(rng.choices(pieces, k=rng.randint(2, 7)))
         try:
-            days = plans.parse(text)
+            _, body = plans._clean("", text)
         except UserError:
             continue
         read += 1
-        assert plans.parse(plans.render(days)) == days, text
+        assert plans.parse(body) == plans.parse(text), text
     assert read > 1000
     for starter in plans.STARTERS.values():
         days = plans.parse(starter.body)
@@ -287,8 +287,8 @@ def test_a_title_that_would_read_as_an_exercise_later_is_refused(conn, title):
 
 
 def test_whatever_is_saved_can_be_read_again(conn):
-    rng, bits, kept = random.Random(5), ["Push", "Day 1", "45", "min", ":", " ", " ", "-", "3x8", "–", ",", "x", "s", "to", "•"], 0
-    for _ in range(4000):
+    rng, bits, kept = random.Random(5), ["Push", "Day 1", "45", "min", ":", " ", " ", "-", "3x8", "–", ",", "x", "s", "to", "•", "sets of", "reps", "each side", "1. ", "8"], 0
+    for _ in range(8000):
         try:
             plans.save(conn, ANN, "", "".join(rng.choices(bits, k=6)) + "\nSquat 3x8", (0,))
         except UserError:
@@ -322,3 +322,15 @@ def test_an_old_card_is_refused_even_when_an_id_is_used_again(conn, now):
     do(conn, now + timedelta(minutes=1), index=1)
     with pytest.raises(UserError, match="logged already"):
         plans.log_planned(conn, ANN, old, 1, 30, (), "", now + timedelta(minutes=2))
+
+
+def test_a_pasted_plan_is_read_the_way_other_people_write_them():
+    days = plans.parse("Day 1: Push\n\n1. Bench press - 4 sets of 8-10 reps\n2) Overhead press: 3 sets x 10 reps\n* Lunge 3x10 each leg\n\n"
+                       "3x12 Lateral raise\n3 x 30 sec Plank\n\nDay 2: Pull\n- Row 3 x 8/side\nCurl 3x12 reps")
+    assert days == (
+        plans.Day("Day 1: Push", (Exercise("Bench press", 4, 8, 10), Exercise("Overhead press", 3, 10, 10), Exercise("Lunge each leg", 3, 10, 10),
+                                  Exercise("Lateral raise", 3, 12, 12), Exercise("Plank", 3, 30, 30, "sec"))),
+        plans.Day("Day 2: Pull", (Exercise("Row each side", 3, 8, 8), Exercise("Curl", 3, 12, 12))))
+    assert plans.parse(plans.render(days)) == days
+    with pytest.raises(UserError, match="Leave the weight out"):
+        plans.parse("Push\nBench press 3x8 @ 135 lb")

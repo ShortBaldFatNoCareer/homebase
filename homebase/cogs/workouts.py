@@ -115,6 +115,8 @@ class DayPick(ui.GatedView):
 
 # ---- my plan
 EXAMPLE = "Full body A\nSquat 3x8-12\nPlank 3x30s\n\nFull body B\nPush-up 3x8-12\nWalk 20 min"
+OWN_FIRST = ("Already have a plan? Tap **✏️ Write or paste my own**. Give each day a name with its exercises under it, "
+             f"and leave a blank line between days, like this:\n```\n{EXAMPLE}\n```\nYou can change it any time.")
 OWN_DAYS = (plans.MON, plans.WED, plans.FRI)
 PLAN_FIELDS = (Field("Name", "My plan", max_length=plans.MOST_NAME),
                # a few more than MOST_TEXT, so that what we wrote out tidier than it was typed always fits
@@ -165,13 +167,13 @@ class StarterPick(ui.GatedView):
     def __init__(self):
         super().__init__()
         self.pick.options = [discord.SelectOption(label=s.name, description=f"{s.needs}. {s.about}", value=code) for code, s in plans.STARTERS.items()]
-        self.pick.add_option(label="Write my own", description="Or paste one you already have", value="own", emoji="✏️")
 
-    @discord.ui.select(placeholder="Pick a plan")
+    @discord.ui.button(label="Write or paste my own", emoji="✏️", style=discord.ButtonStyle.primary, row=0)
+    async def own(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        await interaction.response.send_modal(QuickModal(Form("My own plan", PLAN_FIELDS, _save_own)))
+
+    @discord.ui.select(placeholder="Or start from a ready-made one", row=1)
     async def pick(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
-        if select.values[0] == "own":
-            await interaction.response.send_modal(QuickModal(Form("Write my own plan", PLAN_FIELDS, _save_own), ("", EXAMPLE)))
-            return
         starter = plans.STARTERS[select.values[0]]
 
         def save(conn, user_id: int, weekdays: tuple[int, ...]) -> None:
@@ -223,7 +225,7 @@ class PlanCard(ui.GatedView):
 
     @discord.ui.button(label="Pick another", emoji="🔁")
     async def swap(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
-        await interaction.response.edit_message(**starters("Pick one, and it takes the place of your plan. What you've logged stays."))
+        await interaction.response.edit_message(**starters(f"A new one takes the place of your plan. What you've logged stays.\n\n{OWN_FIRST}"))
 
     @discord.ui.button(label="Remove", emoji="🗑️")
     async def remove(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -253,7 +255,7 @@ class PlanButton(ui.GatedButton, template=r"hb:plan:open"):
     async def press(self, interaction: discord.Interaction) -> None:
         bot, user_id = interaction.client, interaction.user.id
         shown = (plan_card(bot, user_id) if plans.get(bot.conn, user_id) else
-                 starters("Pick a plan to start from. You see all of it before it starts, and you can change anything."))
+                 starters(OWN_FIRST))
         await interaction.response.send_message(**{key: value for key, value in shown.items() if value}, ephemeral=True)
 
 

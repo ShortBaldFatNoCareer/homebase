@@ -432,9 +432,9 @@ async def workouts_and_food(bot, live):
     assert room["pinned"] and "workout days" in shown(room)
     room = live.in_channel("fitness")[-1]
     mine = (await live.click(ANN, room, "My plan")).messages[-1]
-    for code in values(mine)[:-1]:
+    for code in values(mine):
         await live.click(ANN, (await live.click(ANN, room, "My plan")).messages[-1], 3, values=[code])
-    form = await live.click(ANN, mine, 3, values=["own"])
+    form = await live.click(ANN, mine, "paste my own")
     await live.submit(ANN, form, "Test plan", "Day one\nSquat 3x8-12\nPlank 2x30s\n\nDay two\nWalk 20 min")
     await live.click(ANN, mine, 3, values=[str(day) for day in range(7)])
     await live.click(ANN, mine, "Use these days")
