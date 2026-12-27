@@ -9,6 +9,7 @@ from discord.utils import escape_markdown
 from .. import scrapbook, ui
 from ..bot import HomebaseBot, say
 from ..core import care, db, dreams, points, wilson
+from .notes import thanks_buttons
 
 DID = {"fed": "fed", "walk": "walked", "groom": "groomed"}
 LOGGED = {"fed": "Meal", "walk": "Walk", "groom": "Grooming"}
@@ -110,7 +111,7 @@ async def log_care(interaction: discord.Interaction, kind: str, *, together: boo
     if amount:  # an unpaid extra shows on the dashboard; /undo still takes it back
         who = " and ".join(escape_markdown(db.member_name(bot.conn, p)) for p in people)
         await bot.post("home", f"{emoji} {who} {DID[kind]} Wilson.{earned}{cheer(kind, _seed(bot))}",
-                       view=ui.persistent(UndoCareButton(care_id)))
+                       view=ui.persistent(*([] if together else thanks_buttons(bot, user_id)), UndoCareButton(care_id)))
     for person in people:
         await announce(bot, person)
 

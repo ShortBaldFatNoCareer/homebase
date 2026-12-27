@@ -4,6 +4,7 @@ Only the two HTTP doors are replaced (REST and interaction webhooks), so command
 DynamicItem templates, gating, views and modals are all the library's own code.
 """
 import asyncio
+import copy
 import io
 import itertools
 import logging
@@ -911,6 +912,11 @@ def labels(message):
     return [item.get("label") for row in message["components"] for item in row["components"]]
 
 
+def survives_a_restart(bot, message):
+    """Nothing in memory answers this message's buttons, only the registered templates."""
+    store = bot._connection._view_store
+    return int(message["id"]) not in store._views and int(message["id"]) not in store._synced_message_views
+
 
 MORNING = datetime(2027, 1, 14, 8, 0, tzinfo=TZ)
 
@@ -1014,3 +1020,74 @@ def test_the_scrapbook_fills_up_and_opens_at_a_place(run, postcards):
     run(scenario)
 
 
+def test_thanks_joins_the_post_once_and_undo_still_works(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        await fake.command(ANN, "chore add", name="Dishes", schedule="daily", points=20)
+
+        async def dishes(who):
+            chore = (await fake.suggest(who, "chore done", "chore"))[0]["value"]
+            await fake.command(who, "chore done", chore=chore)
+            return [m for m in fake.in_channel("home") if "did **Dishes**" in m["content"]][-1]
+
+        post = await dishes(ANN)
+        assert labels(post) == ["Thanks", "Undo", "We did it together"]
+        own = await fake.click(ANN, post, "Thanks")
+        assert own.ephemeral and "your partner" in own.text
+        assert "private household bot" in (await fake.click(STRANGER, post, "Thanks")).text
+        assert "says thanks" not in post["content"]
+
+        before, posts, done = copy.deepcopy(post), len(fake.in_channel("home")), post["content"]
+        await fake.click(BEN, post, "Thanks")
+        await fake.click(BEN, before, "Thanks")  # a double tap, sent before the button went away
+        assert post["content"] == done + "\n💛 Ben says thanks" and labels(post) == ["Undo", "We did it together"]
+        assert survives_a_restart(bot, post)
+        assert bot.conn.execute("SELECT COUNT(*) FROM thanks").fetchone()[0] == 1
+        assert len(fake.in_channel("home")) == posts and points.balance(bot.conn, BEN) == 0
+        await fake.click(BEN, post, "Undo")
+        assert "undid **Dishes**" in post["content"] and labels(post) == [] and points.balance(bot.conn, ANN) == 0
+
+        again = await dishes(ANN)
+        await fake.click(BEN, again, "Thanks")
+        await fake.click(BEN, again, "We did it together")
+        assert "Ann & Ben did" in again["content"] and labels(again) == ["Undo"]
+        assert points.balance(bot.conn, ANN) == points.balance(bot.conn, BEN) == 10
+        await bot.get_cog("Notes").tuck_in(bot.today())
+        assert "💛 2 thank-yous" in fake.in_channel("home")[-1]["embeds"][0]["description"]
+
+    run(scenario)
+
+
+def test_thanks_on_care_and_workouts_but_not_on_shared_or_solo_ones(run):
+    async def scenario(bot, fake):
+        await fake.command(ANN, "setup")
+        await fake.command(ANN, "join")
+        await fake.command(ANN, "wilson fed")
+        assert labels(fake.in_channel("home")[-1]) == ["Undo"]  # nobody else lives here yet
+        await fake.command(ANN, "join", partner=BEN)
+        care.log(bot.conn, "walk", ANN, bot.now(), together=True)
+
+        await fake.command(BEN, "wilson walked")
+        walk = fake.in_channel("home")[-1]
+        await fake.click(ANN, walk, "Thanks")
+        assert walk["content"].endswith("💛 Ann says thanks") and labels(walk) == ["Undo"]
+        await fake.click(ANN, walk, "Undo")
+        assert "undid Wilson's walk" in walk["content"]
+
+        seen = await fake.command(ANN, "wilson see")
+        panel = (await fake.click(ANN, seen.messages[-1], "Wilson")).messages[-1]
+        fake.clock[0] += timedelta(minutes=1)
+        await fake.click(ANN, panel, "We both walked")
+        assert labels(fake.in_channel("home")[-1]) == ["Undo"]
+
+        await bot.get_cog("Dashboard").refresh()
+        opened = await fake.click(BEN, fake.in_channel("dashboard")[0], "Log workout")
+        await fake.submit(BEN, opened, "Gym", "45", "")
+        gym = fake.in_channel("home")[-1]
+        assert "Gym" in gym["content"] and labels(gym) == ["Thanks"]
+        for message in range(8):
+            bot.conn.execute("INSERT INTO thanks VALUES(?,?,'2027-01-01')", (message, ANN))
+        await fake.click(ANN, gym, "Thanks")
+        assert labels(gym) == [] and "Ten thank-yous" in fake.in_channel("home")[-1]["content"]
+
+    run(scenario)

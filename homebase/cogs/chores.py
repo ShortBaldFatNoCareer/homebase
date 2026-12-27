@@ -9,6 +9,7 @@ from discord.utils import escape_markdown
 from .. import ui
 from ..core import chores, db, recur, undo
 from ..core.errors import UserError
+from .notes import ThanksButton
 from .wilson import cheer
 
 SCHEDULES = [("Every day", "daily"), ("Just once", "once"), ("Every 3 days", "every:3"), ("Every 2 weeks", "every:14"),
@@ -61,7 +62,7 @@ async def finish(interaction: discord.Interaction, instance_id: int, rev: int, s
     result = chores.complete(bot.conn, instance_id, rev, interaction.user.id, bot.now(), split)
     buttons = [UndoButton(instance_id, rev)]
     if not split and len(db.members(bot.conn)) == 2:
-        buttons.append(TogetherButton(instance_id, rev))
+        buttons = [ThanksButton(interaction.user.id), *buttons, TogetherButton(instance_id, rev)]
     await tell(interaction, done_text(bot, result), ui.persistent(*buttons))
     await celebrate(bot, result["paid"])
     bot.refresh_dashboard()

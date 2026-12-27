@@ -5,6 +5,7 @@ from discord.ext import commands
 from .. import charts, ui
 from ..core import db, fitness
 from ..core.errors import UserError
+from .notes import thanks_buttons
 from .wilson import cheer
 
 PRIVACY = "Only you see this. Whoever runs the bot's computer can read its database file."
@@ -41,7 +42,7 @@ class LogWorkoutModal(ui.GatedModal, title="Log a workout"):
             raise UserError("Minutes should be a whole number, like 30.")
         text = await _record(interaction, self.kind.value.strip() or "Workout", int(minutes), self.note.value)
         await interaction.response.send_message(text, ephemeral=True)
-        await interaction.client.post("home", text)
+        await interaction.client.post("home", text, view=ui.persistent(*thanks_buttons(interaction.client, interaction.user.id)))
         await _announce(interaction)
 
 

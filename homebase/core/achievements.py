@@ -14,6 +14,7 @@ ACHIEVEMENTS = {
     "workouts50": ("🏋️ 50 workouts", "Logged 50 workouts."),
     "first_reward": ("🎁 First reward", "Redeemed a first reward."),
     "goal": ("🎯 Goal reached", "Helped reach a shared goal."),
+    "thanks10": ("💛 Ten thank-yous", "Said thanks ten times."),
 }
 
 
@@ -35,6 +36,7 @@ def _met(conn, user_id: int, today: date) -> set[str]:
         "first_reward": _count(conn, "SELECT COUNT(*) FROM redemptions WHERE buyer=? AND status='fulfilled'", user_id) > 0,
         "goal": _count(conn, """SELECT COUNT(*) FROM goal_contributions c JOIN goals g ON g.id=c.goal_id
                                 WHERE c.user_id=? AND g.status='reached'""", user_id) > 0,
+        "thanks10": _count(conn, "SELECT COUNT(*) FROM thanks WHERE sender=?", user_id) >= 10,
     }
     return {code for code, met in checks.items() if met}
 
