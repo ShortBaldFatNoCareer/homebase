@@ -272,7 +272,7 @@ TOPICS = {
                  "• `/photo random` brings back a memory."),
     "wilson": ("🐶", "Wilson",
                "• The more you two get done, the livelier Wilson gets. On quiet days he naps.\n"
-               "• Tap **🦴 Treat** or **🐾 Pet** in {dashboard}.\n"
+               "• Tap **🐶 Wilson** in {dashboard}, then Fed, Walked, Treat or Pet.\n"
                "• Dress him up with `/wilson shop`."),
     "store": ("🎁", "Store",
               "• Tap **🎁 Store** in {dashboard} to spend points on a reward.\n"
