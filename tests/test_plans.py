@@ -334,3 +334,19 @@ def test_a_pasted_plan_is_read_the_way_other_people_write_them():
     assert plans.parse(plans.render(days)) == days
     with pytest.raises(UserError, match="Leave the weight out"):
         plans.parse("Push\nBench press 3x8 @ 135 lb")
+
+
+def test_a_day_can_be_named_after_its_sets():
+    days = plans.parse("5x5 Strength\nBench 3x5\n\n5x5 day\nSquat 5x5\n\nLegs\n3x10 Lunge\n\n3x12 Calf raise\n4x8 Leg press")
+    assert [(day.name, len(day.exercises)) for day in days] == [("5x5 Strength", 1), ("5x5 day", 1), ("Legs", 3)] and plans.parse(plans.render(days)) == days
+
+
+@pytest.mark.parametrize("line", ["Bench press 3x8 - 60s", "Squat 3x10 rest 90s", "Squat 3x10, 3x8", "3x3 pause squat 2x5"])
+def test_a_line_with_more_than_one_goal_is_not_guessed(line):
+    with pytest.raises(UserError, match="can't read"):
+        plans.parse(f"Push\n{line}")
+
+
+def test_boxes_and_bars_around_a_name_are_left_out():
+    assert plans.parse("Push\n- [ ] Squat 3x10\n[x] Row | 3x8\nPlank 3x20-30s\nHold 20 - 30 sec") == (
+        plans.Day("Push", (Exercise("Squat", 3, 10, 10), Exercise("Row", 3, 8, 8), Exercise("Plank", 3, 20, 30, "sec"), Exercise("Hold", 1, 20, 30, "sec"))),)

@@ -11,7 +11,7 @@ from datetime import date, datetime, timedelta
 from . import away, clock, db, fitness, prefs
 from .errors import UserError
 
-_EDGES = " :,-–•"
+_EDGES = " :,-–•|"
 UNITS = {"reps": (100, ""), "sec": (600, "s"), "min": (300, " min")}  # the most in one set, and how it's written
 SET_MINUTES = {"reps": 2.5, "sec": 1.5}  # with the rest after it
 MOST_DAYS, MOST_EXERCISES, MOST_LIFTS, MOST_SETS, MOST_NAME, MOST_TEXT, MOST_TENTHS = 7, 12, 20, 10, 40, 3000, 15000
@@ -20,7 +20,8 @@ _UNIT = r"\s*(s|secs?|seconds?|mins?|minutes?)?"
 _EXERCISE = re.compile(r"(.+?)\s+(?:(\d{1,4})\s*[x×]\s*)?(\d{1,4})(?:\s*(?:-|–|to)\s*(\d{1,4}))?" + _UNIT, re.IGNORECASE)
 _HALF_READ = re.compile(r".*\d\s*(?:[x×]|to)", re.IGNORECASE)  # a name that ends like this has taken part of the numbers
 # the other ways people write a line, turned into ours
-_BULLET = re.compile(r"^(?:[•*–-]\s*|\d{1,2}[.)]\s+)")
+_BULLET = re.compile(r"^(?:[•*–-]\s*|\d{1,2}[.)]\s+)?(?:\[[ x]?\]\s*)?", re.IGNORECASE)
+_TWO_GOALS = re.compile(r"\d\s*[x×]\s*\d", re.IGNORECASE)  # so has a name with sets in it, like Squat 3x10 rest
 _SETS = re.compile(r"(\d)\s*sets?\s*(?:of|[x×,])?\s*(?=\d)", re.IGNORECASE)
 _REPS = re.compile(r"(\d)\s*reps?\b\.?", re.IGNORECASE)
 _SIDE = re.compile(r"(?:\s*/\s*|\s+(?:per|each|a)\s+)(side|leg|arm)$", re.IGNORECASE)
@@ -109,18 +110,35 @@ def _once(names: list[str]) -> None:
         raise UserError(f"{_quote(twice)} is there twice. Put it on one line, or give one of them another name.")
 
 
+def _shape(line: str) -> str:
+    """A line the way we write one, without its bullet."""
+    return _REPS.sub(r"\1", _SETS.sub(r"\1x", _BULLET.sub("", line, count=1)))
+
+
+def _numbers_first(line: str) -> re.Match | None:
+    """A line like 3x12 Lateral raise."""
+    text = _shape(line)
+    side = _SIDE.search(text)
+    return _FIRST.fullmatch(text[:side.start()] if side else text)
+
+
+def _is_title(block: list[str]) -> bool:
+    """Whether the first line names a day. "5x5 day" does, above exercises that are written the other way around."""
+    return _exercise(block[0]) is None or bool(_numbers_first(block[0])) and not all(map(_numbers_first, block))
+
+
 def _exercise(line: str) -> Exercise | None:
     """None when it doesn't read as an exercise."""
-    text = _REPS.sub(r"\1", _SETS.sub(r"\1x", _BULLET.sub("", line, count=1)))
+    text = _shape(line)
     side = _SIDE.search(text)
     text = text[:side.start()] if side else text
-    if first := _FIRST.fullmatch(text):
+    if first := _numbers_first(line):
         text = f"{first[2]} {first[1]}"
     match = _EXERCISE.fullmatch(text)
     if not match or not (match[2] or match[5]):
         return None
     name = _name(f"{match[1].strip(_EDGES)} each {side[1].lower()}" if side else match[1], line)
-    if _HALF_READ.fullmatch(name):
+    if _HALF_READ.fullmatch(name) or _TWO_GOALS.search(name) or match[2] and _unit(match[5]) == "sec" and " - " in text[match.end(1):]:  # 3x8 - 60s is a rest
         return None
     sets, low, unit = int(match[2] or 1), int(match[3]), _unit(match[5])
     high = int(match[4] or low)
@@ -138,7 +156,7 @@ def parse(text: str) -> tuple[Day, ...]:
     blocks = []
     for filled, lines in itertools.groupby(_tidy(text), key=bool):
         block = list(lines)
-        if filled and blocks and _exercise(block[0]):  # a blank line inside a day, not before a new one
+        if filled and blocks and not _is_title(block):  # a blank line inside a day, not before a new one
             blocks[-1] += block
         elif filled:
             blocks.append(block)
@@ -147,7 +165,7 @@ def parse(text: str) -> tuple[Day, ...]:
     days = []
     for title, *rest in blocks:
         name = _name(title, title)
-        if _exercise(title) or _exercise(name):  # kept without the colon it ends with, and that has to read as a name too
+        if not _is_title([title, *rest]) or not _is_title([name, *rest]):  # kept without the colon it ends with, and that has to read as a name too
             raise UserError(f'Each day starts with its name. Put a line like "Full body A" above {_quote(title)}.')
         if not 1 <= len(rest) <= MOST_EXERCISES:
             raise UserError(f'{_quote(title)} needs 1 to {MOST_EXERCISES} exercises under it, one on each line, like "Squat 3x8-12".')
