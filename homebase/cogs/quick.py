@@ -343,6 +343,7 @@ TOPICS = {
                  "• Tap **➕ Add event** there. Repeats and a place are optional.\n"
                  "• Tap **✏️ Change or remove** when plans change.\n"
                  "• **🔎 Look ahead** pages through the next months. **📲 Add to my phone** gives you a file for your own calendar app.\n"
+                 "• With a shared Google calendar connected, plans go both ways within a few minutes. A small line in {calendar} says so.\n"
                  "• Something with a time gets a reminder an hour before.\n"
                  "• Looking forward to a trip? `/event add` can count down the days."),
     "bills": ("🧾", "Bills",

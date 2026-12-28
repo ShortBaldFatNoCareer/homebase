@@ -2340,6 +2340,24 @@ def test_the_calendar_shows_whats_coming_up(run):
     run(scenario)
 
 
+def test_the_calendar_says_how_google_is_doing(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        assert "Google" not in shown(await calendar(bot, fake))
+        db.set_setting(bot.conn, "google:note", "🔄 In step")
+        assert shown(await calendar(bot, fake)).endswith("\n-# 🔄 In step")
+        events.add(bot.conn, "Class", bot.today(), bot.today(), at="6pm")
+        bot.conn.execute("UPDATE events SET rule='rrule:FREQ=WEEKLY;INTERVAL=3;BYDAY=MO,TU,WE,TH,FR,SA,SU;UNTIL=20270801', minutes=3000")
+        board = shown(await calendar(bot, fake))
+        assert "**Today** 6:00 PM Class until Fri Jan 15 · every 3 weeks on Mon" in board and board.endswith("In step")
+        form = await fake.click(ANN, await card(bot, fake, ANN, "Class"), "Change")  # what it says about repeating fits its box
+        assert filled(form)[4].endswith("…")
+        moved = await fake.submit(ANN, form, "Class", "1/20/2027", *filled(form)[2:])
+        assert "Move it in Google Calendar" in moved.text
+
+    run(scenario)
+
+
 def test_two_hundred_events_still_fit_in_one_message(run):
     async def scenario(bot, fake):
         await household(fake)

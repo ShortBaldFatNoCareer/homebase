@@ -12,6 +12,6 @@ export default defineRailway(() => {
   });
   return project("homebase", {
     resources: [wilson],
-    variables: { ignore: ["DISCORD_TOKEN", "GUILD_ID"] }, // the workflow sets these from GitHub's secrets
+    variables: { ignore: ["DISCORD_TOKEN", "GUILD_ID", "GOOGLE_SERVICE_ACCOUNT", "GOOGLE_CALENDAR_ID"] }, // the workflow sets these from GitHub's secrets
   });
 });

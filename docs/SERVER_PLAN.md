@@ -45,6 +45,9 @@ Looking something up is answered only to you. Anything that changes something fo
 2. **This week**, then **Later**: plans, bills due and time away, up to two months out. Something that repeats is listed once. Countdowns show from further off.
 3. ➕ Add event, ✏️ Change or remove, 🔎 Look ahead (private, a month at a time) and 📲 Add to my phone (a file for your own calendar app).
 
+With a shared Google calendar connected, both show the same plans, and a small line under the lists says so. What changes in Google is told in the
+chat too, in one silent post.
+
 What you add, change or remove is told in the chat, and Discord's own Events list keeps a copy of the next time each thing happens.
 
 ## A day
@@ -96,4 +99,4 @@ Make them specific to you. A few to start from: pick the movie, no-dishes night,
 
 ## Later, if you miss it
 
-These are left out until you want them: Google Calendar sync, receipt photos turned into bills, reading workouts from a watch, more rooms and scenes for Wilson.
+These are left out until you want them: receipt photos turned into bills, reading workouts from a watch, more rooms and scenes for Wilson.

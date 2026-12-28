@@ -87,3 +87,6 @@ Backups: daily `sqlite3` online backup kept for 14 days.
     Until they are there, where they would make a message too long, and in posts that ping (a phone's notification spells them out), the ordinary ones show.
 25. **Progress is a picture card** (`cards.py`): the week in the recap, your own under My points, the shared goal in the rewards room, a month of bills. Each has its alt text.
     The dashboard keeps only what there is to spend; levels, badges and streaks are private, so nothing next to a name reads as a ranking.
+26. **Google Calendar**: one shared calendar, both ways, through a service account that sees only that calendar. Each thing (title, place, when) that changed on one side
+    is copied to the other. If both changed the same one, Google's stays. A removal wins over an edit. Google is never the reason an event disappears unless Google
+    says that very event is gone. Events marked private there are never shown here. What was compared and why is in `docs/GOOGLE_CALENDAR.md`.

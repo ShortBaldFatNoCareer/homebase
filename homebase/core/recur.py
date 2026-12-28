@@ -1,7 +1,14 @@
-"""Recurrence rules: once | daily | every:N | weekly:mon,thu | monthly:15 | yearly:03-14"""
+"""Recurrence rules: once | daily | every:N | weekly:mon,thu | monthly:15 | yearly:03-14
+
+Calendar events have one more, rrule:FREQ=..., for what Google Calendar can do and these can't, like the first Friday of the month
+or a class that ends in March. People can't type it. Its UNTIL is a plain date.
+"""
 import calendar
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
+from functools import lru_cache
+
+from dateutil.rrule import rrulestr
 
 from .errors import UserError
 
@@ -109,7 +116,15 @@ def next_on(rule: str, start: date, day: date) -> date | None:
         return None
     if kind == "every":
         return day + timedelta(days=(start - day).days % int(arg))
+    if kind == "rrule":
+        found = _series(arg, start).after(datetime.combine(day, time()), inc=True)
+        return found.date() if found else None
     return on_or_after(rule, day)
+
+
+@lru_cache(1024)
+def _series(rrule: str, start: date):
+    return rrulestr(rrule, dtstart=datetime.combine(start, time()), cache=True)
 
 
 def occurs_on(rule: str, start: date, day: date) -> bool:
@@ -126,6 +141,8 @@ def describe(rule: str) -> str:
         return f"monthly on day {arg}"
     if kind == "yearly":
         return f"yearly on {arg}"
+    if kind == "rrule":
+        return _describe_rrule(arg)
     return {"once": "one time", "daily": "every day"}[kind]
 
 
@@ -149,3 +166,77 @@ def words(rule: str, day: date) -> str:
         except UserError:
             pass
     return describe(rule)
+
+
+# ---- the calendar standard's own notation
+
+def to_rrule(rule: str) -> str | None:
+    kind, _, arg = rule.partition(":")
+    if kind == "rrule":
+        return arg
+    if kind == "daily":
+        return "FREQ=DAILY"
+    if kind == "every":
+        return f"FREQ=DAILY;INTERVAL={arg}"
+    if kind == "weekly":
+        return "FREQ=WEEKLY;BYDAY=" + ",".join(d[:2].upper() for d in arg.split(","))
+    # days some months lack: take the last of the candidates that exists, matching our clamping
+    if kind == "monthly":
+        if int(arg) <= 28:
+            return f"FREQ=MONTHLY;BYMONTHDAY={arg}"
+        return f"FREQ=MONTHLY;BYMONTHDAY={','.join(map(str, range(28, int(arg) + 1)))};BYSETPOS=-1"
+    if kind == "yearly":
+        month, day = (int(p) for p in arg.split("-"))
+        if (month, day) == (2, 29):
+            return "FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=28,29;BYSETPOS=-1"
+        return f"FREQ=YEARLY;BYMONTH={month};BYMONTHDAY={day}"
+    return None
+
+
+def from_rrule(text: str, start: date) -> str:
+    """One of our own rules if it means the same, otherwise rrule:... Raises ValueError for one we can't follow."""
+    said = dict(part.split("=", 1) for part in text.upper().strip(";").split(";"))
+    freq, every = said.get("FREQ"), int(said.get("INTERVAL", 1))
+    if freq not in ("DAILY", "WEEKLY", "MONTHLY", "YEARLY") or every < 1 or said.keys() & {"BYHOUR", "BYMINUTE", "BYSECOND"}:
+        raise ValueError("not a repeat by the day")
+    rest = {key: value for key, value in said.items() if key not in ("FREQ", "INTERVAL", "WKST")}
+    codes = {day[:2].upper(): day for day in DAYS}
+    if freq == "DAILY" and not rest and every <= 365:
+        return "daily" if every == 1 else f"every:{every}"
+    if freq == "WEEKLY" and rest.keys() <= {"BYDAY"}:
+        picked = [codes.get(code) for code in rest["BYDAY"].split(",")] if rest else [DAYS[start.weekday()]]
+        if every == 1 and all(picked):
+            return parse("weekly:" + ",".join(picked))
+        if picked == [DAYS[start.weekday()]] and every * 7 <= 365:
+            return f"every:{every * 7}"
+    if every == 1 and freq in ("MONTHLY", "YEARLY"):
+        day = rest.get("BYMONTHDAY", str(start.day)).split(",")[-1]
+        rule = f"monthly:{day}" if freq == "MONTHLY" else f"yearly:{rest.get('BYMONTH', start.month)}-{day}"
+        try:
+            ours = dict(part.split("=") for part in to_rrule(parse(rule)).split(";")[1:])
+        except UserError:
+            ours = {}
+        if rest == ours or (not rest and "BYSETPOS" not in ours):
+            return parse(rule)
+    if next_on(f"rrule:{text}", start, start + timedelta(days=1)) is None and "COUNT" not in said and "UNTIL" not in said:
+        raise ValueError("never happens again")
+    return f"rrule:{text}"
+
+
+def _describe_rrule(text: str) -> str:
+    said = dict(part.split("=", 1) for part in text.upper().split(";"))
+    unit, every = {"DAILY": "day", "WEEKLY": "week", "MONTHLY": "month", "YEARLY": "year"}[said["FREQ"]], said.get("INTERVAL", "1")
+    out = f"every {unit}" if every == "1" else f"every {every} {unit}s"
+    days = []
+    for code in filter(None, said.get("BYDAY", "").split(",")):
+        nth = said.get("BYSETPOS", "") if len(code) == 2 else code[:-2]
+        word = {"": "", "1": "first ", "2": "second ", "3": "third ", "4": "fourth ", "5": "fifth ", "-1": "last "}.get(nth.lstrip("+"), f"{nth} ")
+        days.append(word + next(day for day in DAYS if day.startswith(code[-2:].lower())).capitalize())
+    if days:
+        out += " on " + ", ".join(days)
+    if "UNTIL" in said:
+        last = date.fromisoformat(said["UNTIL"][:8])
+        out += f" until {last:%b} {last.day}, {last.year}"
+    if "COUNT" in said:
+        out += f", {said['COUNT']} times"
+    return out if len(out) <= 60 else out[:59] + "…"  # it has to fit the box in the form

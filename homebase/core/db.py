@@ -122,8 +122,19 @@ DROP TABLE thanks;
 ALTER TABLE thanks_new RENAME TO thanks
 """
 
+# days is the length of an all-day event, and skips are the dates a series leaves out. google_events ties an event to its twin in the shared
+# Google calendar: ours and theirs are what each side said when they last agreed, and theirs is empty until Google has it.
+# sent is what is on its way there, so that it is known again if the answer gets lost. instance marks one occurrence that was changed by itself in Google
+GOOGLE_SCHEMA = """
+ALTER TABLE events ADD COLUMN days INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE events ADD COLUMN skips TEXT NOT NULL DEFAULT '';
+CREATE TABLE google_events (
+  event_id INTEGER PRIMARY KEY REFERENCES events(id), google_id TEXT NOT NULL UNIQUE, instance INTEGER NOT NULL DEFAULT 0,
+  ours TEXT NOT NULL, theirs TEXT, sent TEXT, updated TEXT NOT NULL DEFAULT '');
+"""
+
 MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA,
-              THANKS_SCHEMA]  # append new scripts; never edit a released one
+              THANKS_SCHEMA, GOOGLE_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

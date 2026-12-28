@@ -8,7 +8,7 @@ from discord.ext import commands
 from discord.ui import ActionRow, Container, MediaGallery, Separator, TextDisplay
 
 from .. import charts, ui
-from ..core import agenda, events
+from ..core import agenda, db, events
 from ..core.errors import UserError
 from .events import change_form, removed_text, send_ics
 from .quick import FORMS, QuickModal
@@ -33,9 +33,11 @@ def calendar_view(conn, today: date) -> discord.ui.LayoutView:
     words = [TextDisplay("**This week**\n" + ui.lines(soon, 2200, "Nothing planned.", most=15))]
     if later:
         words += [Separator(), TextDisplay("**Later**\n" + ui.lines(later, 1600, most=10))]
+    google = db.get_setting(conn, "google:note")
     return ui.persistent_layout(Container(
         MediaGallery(discord.MediaGalleryItem("attachment://month.png", description="The month, with what's planned on each day")),
         *(words if soon or later else [TextDisplay(NOTHING)]),
+        *([TextDisplay(f"-# {google}")] if google else []),
         Separator(),
         ActionRow(AddEventButton(), ChangeEventButton(), LookAheadButton(), PhoneButton()),
         accent_color=ui.COLOR))

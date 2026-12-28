@@ -14,7 +14,7 @@ def ahead(conn, today: date, first: date, last: date, countdowns: bool = False) 
     for day, event in events.ahead(conn, first):
         far = countdowns and event["countdown"] and (day - today).days <= 365
         if day <= last or far:
-            rows.append((day, event["time"] or "", event_line(event, day, today)))
+            rows.append((max(day, first), event["time"] or "", event_line(event, day, today)))
     for bill, day in _bills(conn, first):
         if day <= last:
             rows.append((day, "", f"🧾 {bill['name']}"))
@@ -61,6 +61,7 @@ def _sunday(day: date) -> date:
 
 def event_line(event, day: date, today: date) -> str:
     parts = [f"{events.clock_text(event['time'])} {event['title']}" if event["time"] else event["title"]]
+    parts[0] += events.until(event, day)
     if event["location"]:
         parts.append(event["location"])
     if event["rule"] != "once":

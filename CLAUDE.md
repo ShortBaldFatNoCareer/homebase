@@ -8,6 +8,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - `homebase/cogs/`: the thin Discord layer. A new cog must be added to `COGS` in `homebase/bot.py`.
 - `homebase/ui.py`: shared buttons, views and modals. Always use these, so the members-only check applies.
 - `homebase/feed.py`: the running post in #home. Say small things with `feed.add` or a plain `bot.post("home", text)`, never with a post of their own.
+- `homebase/google.py` talks to Google Calendar, `core/google.py` decides what goes where. Read `docs/GOOGLE_CALENDAR.md` first. `tests/live_google.py` tries it on the real Google, in a calendar it deletes (the `google test` workflow).
 - `homebase/icons.py`: his own emoji. Write ordinary emoji and `ui.bar`; the shared helpers swap his in on the way out. A new drawing needs a line in `STANDS_FOR`.
 - `homebase/charts.py`: graphs. `homebase/cards.py`: picture cards of progress, each with its alt text. `homebase/assets/`: his pictures. `tools/draw_<folder>.mjs` draws each folder from the parts in `tools/wilson.mjs` (him) and `tools/props.mjs` (things). Edit the scripts, never the PNGs.
 - `.railway/railway.ts`: the hosting, as code. `.github/workflows/deploy.yml` applies it and sends the bot. The workflow's log is public, so never print a secret or the bot's log.

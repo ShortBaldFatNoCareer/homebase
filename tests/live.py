@@ -21,6 +21,7 @@ from discord.webhook.async_ import AsyncWebhookAdapter
 from homebase import icons, ui
 from homebase.bot import CHANNELS, HomebaseBot
 from homebase.cogs import household
+from homebase.cogs.google import IN_STEP
 from homebase.cogs.quick import TOPICS
 from homebase.config import Config
 from homebase.core import achievements, db, dreams, points, wilson
@@ -505,9 +506,11 @@ async def calendar_room(bot, live):
                 for e in found if e.get("description") == CATEGORY and e["name"].startswith("Room test")]
 
     cog = bot.get_cog("Calendar")
+    db.set_setting(bot.conn, "google:note", IN_STEP)
     await cog.refresh()
     await cog.refresh()
     board, = live.in_channel("calendar")
+    assert IN_STEP in shown(board)
     picture = next(i for i in nested(board["components"]) if i["type"] == 12)["items"][0]["media"]
     assert picture.get("width"), "there's no month on the calendar"
     left = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=board["channel_id"]))
