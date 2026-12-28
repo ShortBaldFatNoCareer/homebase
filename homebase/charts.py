@@ -176,20 +176,19 @@ def bill_spend(data: dict[str, dict[str, int]]) -> BytesIO:
     return _png(fig)
 
 
-def weight_trend(points: list[tuple[date, float]]) -> BytesIO:
-    title = "Weight over time"
+def weight_trend(points: list[tuple[date, float]], title: str = "Weight over time", label: str = "{:.1f}", note: str = "") -> BytesIO:
     if not points:
         return _empty(title, "No weight entries yet")
     points = sorted(points)
     days, values = [d for d, _ in points], [v for _, v in points]
     fig, ax = _figure(title)
-    _value_axis(ax, integer=False)
+    _value_axis(ax)
     xs = [(d - days[0]).days for d in days]
     ax.plot(xs, values, color=PALETTE[0], linewidth=2.5, marker="o" if len(points) <= 30 else None,
             markersize=8, markeredgecolor=SURFACE, markeredgewidth=1.5)
     low, high = min(values), max(values)
     pad = max((high - low) * 0.2, 2)
-    ax.set_ylim(low - pad, high + pad)
+    ax.set_ylim(max(0, low - pad), high + pad)
     span = xs[-1]
     if span:
         ax.set_xlim(-span * 0.04, span * 1.1)
@@ -198,8 +197,10 @@ def weight_trend(points: list[tuple[date, float]]) -> BytesIO:
         ax.set_xlim(-1, 1)
         ticks = [0]
     ax.set_xticks(ticks, [_day(date.fromordinal(days[0].toordinal() + t)) for t in ticks])
-    ax.annotate(f"{values[-1]:.1f}", (xs[-1], values[-1]), xytext=(0, 12), textcoords="offset points",
+    ax.annotate(label.format(values[-1]), (xs[-1], values[-1]), xytext=(0, 12), textcoords="offset points",
                 ha="center", color=INK, fontsize=15, fontweight="bold")
+    if note:
+        ax.set_xlabel(note, color=MUTED, fontsize=15, labelpad=8)
     return _png(fig)
 
 
@@ -336,3 +337,31 @@ def month(title: str, first: date, weeks: int, today: date, items: dict[date, li
     fig.savefig(buffer, format="png", facecolor=PAGE)
     buffer.seek(0)
     return buffer
+
+
+# ---- workouts and food
+MEASURES = {  # what the points of exercise_trend are: (how the latest is written, a line under it)
+    "lb": ("{:g} lb", "the heaviest each day, in pounds"), "reps": ("{:g}", "the most reps in one set each day"),
+    "sec": ("{:g}s", "the longest set each day, in seconds"), "min": ("{:g} min", "the longest each day, in minutes")}
+
+
+def exercise_trend(name: str, unit: str, points: list[tuple[date, float]]) -> BytesIO:
+    title = drawable(name)[:36].strip() or "Exercise"
+    return weight_trend(points, title, *MEASURES[unit]) if points else _empty(title, "Not logged yet")
+
+
+def food_week(days: dict[date, dict[str, bool]]) -> BytesIO:
+    """days: day -> food group -> whether it was in something that day. One colour, because no group is better than another."""
+    title = "What you had, last seven days"
+    if not any(had for groups in days.values() for had in groups.values()):
+        return _empty(title, "No food groups ticked yet")
+    fig, ax = _figure(title)
+    names = list(next(iter(days.values())))
+    for x, groups in enumerate(days.values()):
+        for y, had in enumerate(groups.values()):
+            ax.plot(x, y, "o", markersize=26 if had else 8, color=PALETTE[0] if had else GRID, markeredgewidth=0)
+    ax.set_xticks(range(len(days)), [f"{day:%a}\n{day.day}" for day in days], fontsize=17)
+    ax.set_yticks(range(len(names)), [_text(name) for name in names], color=INK, fontsize=17)
+    ax.set(xlim=(-0.5, len(days) - 0.5), ylim=(len(names) - 0.5, -0.5))
+    ax.spines["bottom"].set_visible(False)
+    return _png(fig)

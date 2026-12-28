@@ -19,13 +19,14 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | 📅 calendar | The month in a picture and what's coming up, with buttons to add, change and remove. One message too. |
 | 🧾 bills | Who owes whom in one total, a *Paid* button for each bill, *Paid back* to settle up, and buttons to add, change and remove, and to see what was spent. One message. |
 | 🎁 rewards | Spend points: what you each have, a *Get* button with the price for each reward (green once someone can afford it), what's waiting to happen, and the shared goal as a picture. One message. |
+| 💪 workouts-and-food | What's next in each workout plan, and buttons for a workout, food, your plan, your progress and what you share. One message. |
 | 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, and one running post of what got done |
 | 🛒 groceries | One shared list, tap to add or check off. One message. |
 | 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |
 
 A room's name says what you do there, and each thing has one obvious room. Spending points, planning and bills have their own, because buttons for them on the dashboard were easy to miss.
 Talk and Wilson's news share a room: with two people, a second one would mostly sit unread. No room is ever empty, so a new one always says what to tap.
-The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, bills, rewards and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
+The message that matters is pinned in every room. Pins hide behind a button, so it's also in plain sight: it is the only message in start-here, today, calendar, bills, rewards, workouts-and-food and groceries, each photo brings its own *Add a photo*, and the chat's description, at the top of the room, points to start-here.
 Add your own (recipes, travel) whenever you miss one. The bot leaves them alone.
 
 ## Today, top to bottom
@@ -49,6 +50,15 @@ With a shared Google calendar connected, both show the same plans, and a small l
 chat too, in one silent post.
 
 What you add, change or remove is told in the chat, and Discord's own Events list keeps a copy of the next time each thing happens.
+
+## Workouts and food, top to bottom
+
+1. Wilson with his dumbbell, then a few lines for each of you, side by side and never compared: workout days this week, what's next in your plan, and what you had today if you share it.
+2. 💪 Workout: your next day with last time's numbers and a small idea when it got easy. *Did it* logs it in one tap. The same button on today's message opens the same card.
+3. 🍎 Food: today's list, one tap for something you often have, and water. 📝 My plan: write or paste your own, or start from one of five. 📈 Progress: your graphs and your weight.
+4. 👀 What I share: your plan's day names are shared until you say otherwise, and your food is private until you say otherwise. Nobody else ever sees weights, calories or protein.
+
+A finished workout is told in the chat, as always. Food never is, and nothing here reminds you or keeps score.
 
 ## A day
 

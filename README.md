@@ -34,7 +34,7 @@ Without Docker (Python 3.11+): `pip install -r requirements.txt`, then `python -
 
 **5. In Discord**
 1. `/join` to add yourself, then `/join partner:@them`.
-2. `/setup` creates #📖・start-here (how it works and the house rules), #✅・today (the dashboard), #📅・calendar, #🧾・bills, #🎁・rewards, #💬・chat, #🛒・groceries and #📸・photos, visible to the two of you.
+2. `/setup` creates #📖・start-here (how it works and the house rules), #✅・today (the dashboard), #📅・calendar, #🧾・bills, #🎁・rewards, #💪・workouts-and-food, #💬・chat, #🛒・groceries and #📸・photos, visible to the two of you.
 3. Press **Load starter chores and rewards**, or start from scratch.
 
 ## Everyday use
@@ -49,7 +49,9 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Say thank you | **💛 Thanks** under the list of what got done, in #💬・chat |
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
-| Workouts | **💪 Workout**, or `/fit log` |
+| Workouts | **💪 Workout** in #✅・today or #💪・workouts-and-food, or `/fit log`. Pick or write a plan with **📝 My plan**, and it shows what's next |
+| Food and water | **🍎 Food** in #💪・workouts-and-food |
+| Your graphs | **📈 Progress** in #💪・workouts-and-food: workouts, one exercise over time, food and weight |
 | Bills | **✅ Paid** in #🧾・bills: how much, and who paid. **💸 Paid back** settles what one owes the other. Or `/bill add`, `/bill paid`, `/bill payback`, `/bill chart` |
 | Calendar | tap **➕ Add event** or **✏️ Change or remove** in #📅・calendar, or `/event add`, `/event change`, `/event remove`, `/event agenda`, `/event export` |
 | Google Calendar | [connect one](#connect-google-calendar) and plans go both ways |
@@ -76,8 +78,9 @@ up to two a day each. He has a bandana for every season and holiday and changes 
 
 ## Privacy
 
-Weight entries are shown only to the person who logged them. They are still stored in the database file, so whoever runs the
-computer can read them, along with everything else. `/fit delete_weight` removes yours from the live database; daily backups drop off after 14 days.
+Your weight, your exercises and what you lifted, and calories and protein are shown only to you. Your food is private unless you share it, and you can
+keep your workout plan private too: both are under **👀 What I share**, which can also delete your food log. All of it is still stored in the database file, so whoever runs the
+computer can read them, along with everything else. `/fit delete_weight` removes your weight from the live database; daily backups drop off after 14 days.
 
 ## Backups
 

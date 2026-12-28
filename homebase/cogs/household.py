@@ -25,6 +25,7 @@ LOOKS = {
     "calendar": ("📅・calendar", "What's coming up. Tap to add something."),
     "bills": ("🧾・bills", "Tap when a bill is paid, and see who owes whom."),
     "rewards": ("🎁・rewards", "Spend your points here."),
+    "fitness": ("💪・workouts-and-food", "Log a workout, follow a plan, or write down what you ate."),
     "home": ("💬・chat", "Talk here. Wilson also posts what got done. New here? Open start-here, at the top."),
     "groceries": ("🛒・groceries", "The shopping list. Tap to add something or tick it off."),
     "photos": ("📸・photos", "Our pictures. Tap to add one."),

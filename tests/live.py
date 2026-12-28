@@ -29,7 +29,7 @@ from homebase.core.errors import UserError
 
 from . import test_flows
 from .conftest import ANN, BEN, TZ
-from .test_flows import STRANGER, FakeDiscord, check_message, nested, shown
+from .test_flows import STRANGER, FakeDiscord, check_message, nested, shown, values
 
 CATEGORY = "🧪 Wilson test"
 MADE_UP = {ANN, BEN, STRANGER}
@@ -424,6 +424,60 @@ async def fitness(bot, live):
 
 
 @step
+async def workouts_and_food(bot, live):
+    for _ in range(2):
+        await bot.get_cog("Workouts").refresh()
+    cid = db.get_setting(bot.conn, "channel:fitness")
+    room, = await live.request(Route("GET", "/channels/{channel_id}/messages", channel_id=cid))
+    assert room["pinned"] and "workout days" in shown(room)
+    room = live.in_channel("fitness")[-1]
+    mine = (await live.click(ANN, room, "My plan")).messages[-1]
+    for code in values(mine):
+        await live.click(ANN, (await live.click(ANN, room, "My plan")).messages[-1], 3, values=[code])
+    form = await live.click(ANN, mine, "paste my own")
+    await live.submit(ANN, form, "Test plan", "Day one\nSquat 3x8-12\nPlank 2x30s\n\nDay two\nWalk 20 min")
+    await live.click(ANN, mine, 3, values=[str(day) for day in range(7)])
+    await live.click(ANN, mine, "Use these days")
+    await live.submit(ANN, await live.click(ANN, mine, "Change"), "Test plan", "Day one\nSquat 3x8-12\n\nDay two\nWalk 20 min")
+    await bot.get_cog("Workouts").refresh()
+    assert "Today: Day one" in shown(room)
+    card = (await live.click(ANN, room, "Workout")).messages[-1]
+    await live.submit(ANN, await live.click(ANN, card, "Change the numbers"), "30", "Squat: 25 lb x 12, 12, 12", "")
+    assert "Day one" in live.in_channel("home")[-1]["content"] and " lb" not in live.in_channel("home")[-1]["content"]
+    card = (await live.click(ANN, room, "Workout")).messages[-1]
+    await live.click(ANN, card, "Another day")
+    await live.click(ANN, card, 3, values=["0"])
+    await live.click(ANN, card, "Did it")
+    await live.submit(ANN, await live.click(ANN, (await live.click(ANN, room, "Workout")).messages[-1], "Something else"), "Swim test", "20", "")
+
+    panel = (await live.click(ANN, room, "Food")).messages[-1]
+    await live.click(ANN, panel, "Both of us")
+    await live.submit(ANN, await live.click(ANN, panel, "Something new"), "Soup test", ["lunch"], ["veg"])
+    await live.click(ANN, panel, 3, values=values(panel)[:1])
+    await live.click(ANN, panel, "Take back")
+    await live.click(ANN, panel, "Water")
+    await bot.get_cog("Workouts").refresh()
+    assert "Soup test" in shown(room) and "1 glass" in shown(room)
+
+    page = (await live.click(ANN, room, "Progress")).messages[-1]
+    await live.click(ANN, page, 3, values=values(page)[:1])
+    for label in ("Food", "Weight"):
+        await live.click(ANN, page, label)
+        assert page["attachments"][0].get("width"), "a graph is missing"
+    await live.submit(ANN, await live.click(ANN, page, "Log my weight"), "150.5")
+    await live.click(ANN, page, "Minutes")
+    card = (await live.click(ANN, room, "What I share")).messages[-1]
+    for label in ("Keep my plan", "Keep my food", "Turn on", "Delete", "Yes"):
+        await live.click(ANN, card, label)
+    for label in ("Days", "Use these days", "Pick another"):
+        await live.click(ANN, mine, label)
+    mine = (await live.click(ANN, room, "My plan")).messages[-1]
+    await live.click(ANN, mine, "Remove")
+    await live.click(ANN, mine, "Yes")
+    await bot.get_cog("Workouts").refresh()
+
+
+@step
 async def bills(bot, live):
     await live.command(ANN, "bill add", name="Rent test", amount="1200", due="today", payer=BEN)
     await live.command(ANN, "bill add", name="Net test", amount="$60", due="today", autopay=True)
@@ -474,7 +528,7 @@ async def new_rooms_on_an_older_server(bot, live):
     """A house set up before there was a calendar or a guide gets each room once, in its place."""
     guild = bot.get_guild(bot.cfg.guild_id)
     wanted = [household.LOOKS[name][0] for name in CHANNELS]
-    for name in ("calendar", "guide", "bills", "rewards"):
+    for name in ("calendar", "guide", "bills", "rewards", "fitness"):
         cid = int(db.get_setting(bot.conn, f"channel:{name}"))
         await live.request(Route("DELETE", "/channels/{channel_id}", channel_id=cid))
         guild._channels.pop(cid)

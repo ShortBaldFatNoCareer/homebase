@@ -21,7 +21,7 @@ before changing rules, and `docs/SERVER_PLAN.md` before changing what people see
 - `defer()` before charts, uploads or fetches. Discord allows 3 seconds.
 - The dashboard is one Components V2 message: at most 40 components and 4000 characters, no embeds. Nothing else stays in its room, the calendar or the guide: use `ui.tell_both`.
 - Raise `UserError` with a friendly sentence for anything a person can cause.
-- Weight is private: self-only replies, never in a post, the dashboard or a recap.
+- Weight is private: self-only replies, never in a post, the dashboard or a recap. So are exercises and what someone lifted, calories and protein, and food unless they share it.
 
 ## Product rules
 - Tap first. Every daily action has a button, and people should never need to remember a command.

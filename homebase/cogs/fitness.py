@@ -18,18 +18,40 @@ def _reply_text(name: str, kind: str, minutes: int, result: dict) -> str:
     return text + f" {result['days']} of {result['target']} workout days this week."
 
 
-async def _record(interaction: discord.Interaction, kind: str, minutes: int, note: str) -> str:
-    bot, user_id = interaction.client, interaction.user.id
-    result = fitness.log(bot.conn, user_id, kind, minutes, note, bot.now())
+def logged_text(interaction: discord.Interaction, kind: str, minutes: int, result: dict) -> str:
+    """What both people read about a workout."""
+    return _reply_text(db.member_name(interaction.client.conn, interaction.user.id), kind, minutes, result)
+
+
+def praise(bot) -> str:
+    return cheer("workout", int(bot.now().timestamp()))
+
+
+async def _record(interaction: discord.Interaction, kind: str, minutes: int, note: str) -> None:
+    bot = interaction.client
+    await interaction.response.defer(ephemeral=True, thinking=True)
+    result = fitness.log(bot.conn, interaction.user.id, kind, minutes, note, bot.now())
     bot.refresh_dashboard()
-    text = _reply_text(db.member_name(bot.conn, user_id), kind, minutes, result)
-    await feed.add(bot, text, key=f"workout:{result['id']}", who=[user_id], cheer="workout")
-    return text + cheer("workout", int(bot.now().timestamp()))
+    text = logged_text(interaction, kind, minutes, result)
+    await say(interaction, text + praise(bot))
+    await tell_home(interaction, result, text)
 
 
 async def _announce(interaction: discord.Interaction) -> None:
     from .household import announce
     await announce(interaction.client, interaction.user.id)
+
+
+async def tell_home(interaction: discord.Interaction, result: dict, text: str) -> None:
+    """After the private answer: a line in the running post."""
+    await feed.add(interaction.client, text, key=f"workout:{result['id']}", who=[interaction.user.id], cheer="workout")
+    await _announce(interaction)
+
+
+def whole_minutes(text: str) -> int:
+    if not text.isdecimal():
+        raise UserError("Minutes should be a whole number, like 30.")
+    return int(text)
 
 
 class LogWorkoutModal(ui.GatedModal, title="Log a workout"):
@@ -38,12 +60,7 @@ class LogWorkoutModal(ui.GatedModal, title="Log a workout"):
     note = discord.ui.TextInput(label="Note (optional)", required=False, max_length=200)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        minutes = self.minutes.value.strip()
-        if not minutes.isdecimal():
-            raise UserError("Minutes should be a whole number, like 30.")
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await say(interaction, await _record(interaction, self.kind.value.strip() or "Workout", int(minutes), self.note.value))
-        await _announce(interaction)
+        await _record(interaction, self.kind.value.strip() or "Workout", whole_minutes(self.minutes.value.strip()), self.note.value)
 
 
 class LogWorkoutButton(ui.GatedButton, template=r"hb:fit:log"):
@@ -55,7 +72,8 @@ class LogWorkoutButton(ui.GatedButton, template=r"hb:fit:log"):
         return cls()
 
     async def press(self, interaction: discord.Interaction) -> None:
-        await interaction.response.send_modal(LogWorkoutModal())
+        from .workouts import open_workout
+        await open_workout(interaction)
 
 
 class DeleteWeights(ui.GatedView):
@@ -76,9 +94,7 @@ class Fitness(commands.Cog):
     @app_commands.choices(kind=[app_commands.Choice(name=k, value=k) for k in fitness.KINDS])
     async def log(self, interaction: discord.Interaction, kind: str, minutes: app_commands.Range[int, 1, 600],
                   note: app_commands.Range[str, 1, 200] | None = None):
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        await say(interaction, await _record(interaction, kind, minutes, note or ""))
-        await _announce(interaction)
+        await _record(interaction, kind, minutes, note or "")
 
     @group.command(name="week", description="This week's workouts")
     async def week(self, interaction: discord.Interaction):
@@ -89,11 +105,11 @@ class Fitness(commands.Cog):
             minutes = fitness.weekly_minutes(conn, user_id, today, weeks=1)
             rows.append(f"**{discord.utils.escape_markdown(member['name'])}**: {fitness.week_count(conn, user_id, today)} of "
                         f"{fitness.target(conn, user_id, today)} days, {sum(minutes.values())} min")
-        await interaction.response.send_message(embed=ui.embed("💪 This week", ui.lines(rows)))
+        await interaction.response.send_message(embed=ui.embed("💪 This week", ui.lines(rows)), ephemeral=ui.on_board(interaction))
 
     @group.command(name="history", description="Workout minutes over the last 8 weeks")
     async def history(self, interaction: discord.Interaction):
-        await interaction.response.defer()
+        await interaction.response.defer(ephemeral=ui.on_board(interaction))
         conn, today = self.bot.conn, self.bot.today()
         series = {m["name"]: fitness.weekly_minutes(conn, m["user_id"], today) for m in db.members(conn)}
         await interaction.followup.send(file=await self.bot.render(charts.workout_minutes, series))

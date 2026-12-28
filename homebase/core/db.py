@@ -133,8 +133,26 @@ CREATE TABLE google_events (
   ours TEXT NOT NULL, theirs TEXT, sent TEXT, updated TEXT NOT NULL DEFAULT '');
 """
 
+# a plan is its text, parsed when it's read. What comes next follows from the newest workout logged from it, so it isn't stored and undo needs
+# nothing extra. AUTOINCREMENT so that a new plan never takes over an old one's workouts, or a new food an old one's button
+PLANS_SCHEMA = """
+CREATE TABLE plans (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, body TEXT NOT NULL, weekdays TEXT NOT NULL);
+ALTER TABLE workouts ADD COLUMN plan_id INTEGER;
+ALTER TABLE workouts ADD COLUMN plan_day INTEGER;
+CREATE TABLE lifts (
+  id INTEGER PRIMARY KEY, workout_id INTEGER NOT NULL REFERENCES workouts(id) ON DELETE CASCADE, name TEXT NOT NULL COLLATE NOCASE,
+  tenths INTEGER CHECK(tenths>0), unit TEXT NOT NULL CHECK(unit IN ('reps','sec','min')), counts TEXT NOT NULL);
+CREATE INDEX lifts_last ON lifts(name, unit, workout_id);
+CREATE TABLE foods (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, slot TEXT NOT NULL CHECK(slot IN ('breakfast','lunch','dinner','snack')),
+  what TEXT NOT NULL, groups TEXT NOT NULL DEFAULT '', calories INTEGER, protein INTEGER, local_date TEXT NOT NULL, created_at TEXT NOT NULL);
+CREATE INDEX foods_day ON foods(user_id, local_date);
+CREATE TABLE water (user_id INTEGER NOT NULL, local_date TEXT NOT NULL, glasses INTEGER NOT NULL, PRIMARY KEY(user_id, local_date));
+CREATE TABLE fitness_prefs (user_id INTEGER PRIMARY KEY, share_plan INTEGER NOT NULL DEFAULT 1, share_food INTEGER, numbers INTEGER NOT NULL DEFAULT 0);
+"""
+
 MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA,
-              THANKS_SCHEMA, GOOGLE_SCHEMA]  # append new scripts; never edit a released one
+              THANKS_SCHEMA, GOOGLE_SCHEMA, PLANS_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

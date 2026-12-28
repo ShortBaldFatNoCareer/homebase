@@ -23,8 +23,8 @@ from homebase.cogs.chores import PickButton
 from homebase.cogs.notes import NoteButton
 from homebase.cogs.wilson import PetButton
 from homebase.config import Config
-from homebase.core import (achievements, away, bills, care, chores, db, dreams, events, fitness, groceries, meals, notes, points, projects,
-                           store)
+from homebase.core import (achievements, away, bills, care, chores, db, dreams, events, fitness, food, groceries, meals, notes, plans, points,
+                           prefs, projects, store)
 
 from .conftest import ANN, BEN, TZ
 
@@ -48,9 +48,9 @@ def member(uid, permissions=None):
 
 
 V2 = 1 << 15  # the message flag for Components V2
-BUTTON, SELECT, SECTION, TEXT, THUMBNAIL, GALLERY, SEPARATOR, CONTAINER = 2, 3, 9, 10, 11, 12, 14, 17
+BUTTON, SELECT, SECTION, TEXT, THUMBNAIL, GALLERY, SEPARATOR, CONTAINER, CHECKBOXES = 2, 3, 9, 10, 11, 12, 14, 17, 22
 CONTAINED = (1, SECTION, TEXT, GALLERY, SEPARATOR)
-PLAIN_EMOJI = set("✅➕❓↩✏✨⏳")  # the ones we use from outside the emoji blocks; a symbol like ☰ is refused
+PLAIN_EMOJI = set("✅➕❓↩✏✨⏳⚖")  # the ones we use from outside the emoji blocks; a symbol like ☰ is refused
 
 
 def nested(components):
@@ -303,11 +303,14 @@ class FakeDiscord:
             elif kind == 6:
                 reply.original = reply.source
             elif kind == 9:
-                assert 1 <= len(data["title"]) <= 45
+                assert 1 <= len(data["title"]) <= 45 and 1 <= len(data["components"]) <= 5
                 for row in data["components"]:
                     item = row["component"] if row["type"] == 18 else row["components"][0]
                     assert 1 <= len(row.get("label") or item["label"]) <= 45 and len(row.get("description") or "") <= 100 and len(item.get("placeholder") or "") <= 100
-                    assert len(item.get("value") or "") <= item.get("max_length", 4000)
+                    assert len(item.get("value") or "") <= item.get("max_length", 4000) <= 4000
+                    if item["type"] in (SELECT, CHECKBOXES):
+                        assert row["type"] == 18 and 1 <= len(item["options"]) <= (25 if item["type"] == SELECT else 10)
+                        assert item["min_values"] or not item["required"]
             out = {"interaction": {"id": parts[2], "type": 2}}
             if kind in (4, 7):
                 out["resource"] = {"type": kind, "message": reply.original}
@@ -420,12 +423,14 @@ class FakeDiscord:
         for row, v in zip(modal["components"], values):
             box = row["component"] if row["type"] == 18 else row["components"][0]  # a label holds one, a row a list
             answer = {"type": box["type"], "custom_id": box["custom_id"], "value": v}
+            if box["type"] in (SELECT, CHECKBOXES):
+                answer = {"type": box["type"], "custom_id": box["custom_id"], "values": list(v)}
             if box["type"] == 19:  # a file upload is answered with ids, and the files come along
                 uploads = {a["id"]: a for a in [self.attachment(v)]}
                 answer = {"type": 19, "custom_id": box["custom_id"], "values": list(uploads)}
             rows.append({"type": 18, "component": answer} if row["type"] == 18 else {"type": 1, "components": [answer]})
         data = {"custom_id": modal["custom_id"], "components": rows, **({"resolved": {"attachments": uploads}} if uploads else {})}
-        reply = await self._send(5, uid, data, channel=opened.channel)
+        reply = await self._send(5, uid, data, channel=opened.channel, message=opened.source)  # the message whose button opened it, if one did
         assert reply.callback is not None, "modal was never answered"
         return reply
 
@@ -492,20 +497,20 @@ async def household(fake):
 def test_setup_join_and_the_starter_button(run):
     async def scenario(bot, fake):
         setup = await fake.command(ANN, "setup")
-        assert setup.ephemeral and len(fake.channels) == 9
+        assert setup.ephemeral and len(fake.channels) == 10
         early = await fake.click(ANN, setup.messages[-1], "starter")
         assert "Join the house first" in early.text and early.ephemeral
         await fake.command(ANN, "join")
         added = await fake.command(ANN, "join", partner=BEN)
         assert "Welcome home, Ben" in added.text
-        for name in ("category", "guide", "dashboard", "calendar", "bills", "rewards", "home", "groceries", "photos"):
+        for name in ("category", *CHANNELS):
             channel = fake.channels[int(db.get_setting(bot.conn, f"channel:{name}"))]
             allowed = {int(o["id"]) for o in channel["permission_overwrites"] if int(o["allow"]) & 1024}
             assert allowed == {APP, ANN, BEN}, name
         done = await fake.click(ANN, setup.messages[-1], "starter")
         assert "are in" in done.text
         again = await fake.command(BEN, "setup", manage=True)
-        assert "ready" in again.text and len(fake.channels) == 9
+        assert "ready" in again.text and len(fake.channels) == 10
 
     run(scenario)
 
@@ -2220,7 +2225,7 @@ def rooms(fake):
     return [c["name"].partition("・")[2] for c in sorted(fake.channels.values(), key=lambda c: (c["position"], int(c["id"]))) if c["type"] == 0]
 
 
-@pytest.mark.parametrize("new", ["guide", "calendar", "bills", "rewards"])
+@pytest.mark.parametrize("new", ["guide", "calendar", "bills", "rewards", "fitness"])
 def test_a_house_from_before_a_room_gets_it_once(run, new):
     async def scenario(bot, fake):
         home, make = bot.get_cog("Household"), bot.http.request
@@ -2229,7 +2234,7 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         await household(fake)
         every = rooms(fake)
         lose_room(bot, fake, new, forget=True)
-        assert len(rooms(fake)) == 7 and (new != "calendar" or "Add something in #calendar" in shown(await redraw(bot, fake)))
+        assert len(rooms(fake)) == 8 and (new != "calendar" or "Add something in #calendar" in shown(await redraw(bot, fake)))
         overwrites = copy.deepcopy([c["permission_overwrites"] for c in fake.channels.values()])
 
         async def refuse(route, **kwargs):
@@ -2240,11 +2245,11 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         bot.http.request = refuse
         await home.on_ready()  # only logged
         bot.http.request = make
-        assert len(rooms(fake)) == 7 and bot.where(new) == f"#{new}"
+        assert len(rooms(fake)) == 8 and bot.where(new) == f"#{new}"
 
         await asyncio.gather(home.on_ready(), fake.command(ANN, "setup"), home.on_ready())
         await home.on_ready()
-        assert rooms(fake) == every == ["start-here", "today", "calendar", "bills", "rewards", "chat", "groceries", "photos"]
+        assert rooms(fake) == every == ["start-here", "today", "calendar", "bills", "rewards", "workouts-and-food", "chat", "groceries", "photos"]
         room = fake.channels[int(db.get_setting(bot.conn, f"channel:{new}"))]
         assert room["topic"] == household_cog.LOOKS[new][1]
         access = {int(o["id"]): int(o["allow"]) for o in room["permission_overwrites"]}
@@ -2256,7 +2261,7 @@ def test_a_house_from_before_a_room_gets_it_once(run, new):
         for name in ("calendar", "photos"):
             lose_room(bot, fake, name, forget=False)
         await home.on_ready()
-        assert len(rooms(fake)) == 6  # someone deleted these
+        assert len(rooms(fake)) == 7  # someone deleted these
         bot.conn.execute("DELETE FROM settings WHERE key='calendar:message'")  # and started over
         await fake.command(ANN, "setup")
         assert rooms(fake) == every
@@ -2296,7 +2301,7 @@ def test_a_room_made_just_before_a_crash_is_not_made_again(run):
         await household(fake)
         bot.conn.execute("DELETE FROM settings WHERE key='channel:calendar'")
         await bot.get_cog("Household").on_ready()
-        assert len(rooms(fake)) == 8 and bot.home_channel("calendar")
+        assert len(rooms(fake)) == 9 and bot.home_channel("calendar")
 
     run(scenario)
 
@@ -2646,5 +2651,378 @@ def test_looking_ahead_and_the_phone_file_are_private(run):
         await fake.command(ANN, "event remove", channel=room, event="1")
         await fake.command(ANN, "away", channel=room, end="friday")
         assert await calendar(bot, fake) is board and "Removed Dentist" in fake.in_channel("home")[-1]["content"]
+
+    run(scenario)
+
+
+# ---- the workouts and food room
+async def gym(bot, fake):
+    """The room after a refresh. Unpacking fails if anything else is left in it."""
+    await bot.get_cog("Workouts").refresh()
+    message, = fake.in_channel("fitness")
+    return message
+
+
+def words(message) -> str:
+    """Everything a private answer says, its content, embeds and buttons."""
+    parts = [message["content"] or "", *(e.get(key, "") for e in message["embeds"] for key in ("title", "description")),
+             *(e.get("footer", {}).get("text", "") for e in message["embeds"]), *(label or "" for label in labels(message))]
+    return "\n".join(parts)
+
+
+def boxes(opened) -> list:
+    """What is filled in on a form."""
+    rows = opened.callback["data"]["components"]
+    return [(row["component"] if row["type"] == 18 else row["components"][0]).get("value") for row in rows]
+
+
+def values(message) -> list[str]:
+    return [o["value"] for i in nested(message["components"]) if i["type"] == SELECT for o in i["options"]]
+
+
+async def with_plan(bot, fake, body="Push\nPush-up 3x8-12\nPlank 3x30s\n\nLegs\nGoblet squat 3x8-12", weekdays=(2, 4), uid=ANN):
+    await household(fake)
+    plans.save(bot.conn, uid, "Mine", body, weekdays)
+    return await gym(bot, fake)
+
+
+def test_a_workout_plan_is_picked_and_followed_by_tapping(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        room = await gym(bot, fake)
+        assert room["pinned"] and [a["filename"] for a in room["attachments"]] == ["fitness.png"]
+        assert labels(room) == ["Workout", "Food", "My plan", "Progress", "What I share"] and "Tap **📝 My plan**" in shown(room)
+        for label in labels(room):
+            assert "private household bot" in (await fake.click(STRANGER, room, label)).text
+        assert (await fake.click(ANN, room, "Workout")).callback["data"]["title"] == "Log a workout"  # as before, without a plan
+
+        picking = await fake.click(ANN, room, "My plan")
+        picked = picking.messages[-1]
+        assert picking.ephemeral and values(picked) == [*plans.STARTERS] and labels(picked)[0] == "Write or paste my own"
+        await fake.click(ANN, picked, 3, values=["dumbbells"])
+        assert "Goblet squat 3x8-12" in words(picked) and "not medical advice" in words(picked) and plans.get(bot.conn, ANN) is None
+        assert [o["value"] for o in fake.button(picked, 3)["options"] if o["default"]] == ["0", "2", "4"]
+        await fake.click(ANN, picked, 3, values=["2", "1"])
+        await fake.click(ANN, picked, "Start this plan")
+        assert plans.get(bot.conn, ANN).weekdays == (1, 2) and "Tue, Wed" in words(picked) and "Full body B" in words(picked)
+        room, board = await gym(bot, fake), await redraw(bot, fake)
+        assert "**Ann** · 0 of 3 workout days this week\n💪 Today: Full body A\n\n**Ben** · 0 of 3 workout days this week" in shown(room)
+        assert "Ann: 0 of 3 workout days this week · today: Full body A" in shown(board)
+
+        opened = await fake.click(ANN, board, "Workout")
+        card = opened.messages[-1]
+        assert opened.ephemeral and "**Goblet squat** 3x8-12\n" in words(card) and "last time" not in words(card).split("About")[0]
+        assert labels(card) == ["Did it", "Change the numbers", "Another day", "Something else"]
+        stale = copy.deepcopy(card)
+        posts = len(fake.in_channel("home"))
+        await fake.click(ANN, card, "Did it")
+        post, badge = fake.in_channel("home")[posts:][0], fake.in_channel("home")[posts + 1:]
+        assert post["content"].startswith("💪 Ann: Full body A, 35 min. +10 points") and post["flags"] & 4096 and labels(post) == ["Thanks"] and not badge
+        assert "Full body A, 35 min" in card["content"] and not card["components"] and not card["embeds"]
+        twice = await fake.click(ANN, stale, "Did it")
+        assert twice.ephemeral and "logged already" in twice.text and points.balance(bot.conn, ANN) == 10
+        assert "✅ Full body A is done for today" in shown(await gym(bot, fake)) and "today:" not in shown(await redraw(bot, fake))
+
+        card = (await fake.click(ANN, room, "Workout")).messages[-1]
+        assert "You did one today" in words(card) and "Full body B" in words(card) and "on Tuesday" in words(card)
+        await fake.click(ANN, card, "Another day")
+        await fake.click(ANN, card, 3, values=["0"])
+        assert "last time 8, 8, 8" in words(card) and "You did one today" not in words(card)
+        form = await fake.click(ANN, card, "Change the numbers")
+        assert boxes(form)[:2] == ["35", "Goblet squat: 8, 8, 8\nDumbbell floor press: 8, 8, 8\nDumbbell row: 8, 8, 8\n"
+                                         "Dumbbell Romanian deadlift: 8, 8, 8\nPlank: 20s, 20s, 20s"]
+        bad = await fake.submit(ANN, form, "40", "Goblet squat: heavy", "felt good")
+        assert bad.ephemeral and 'read "Goblet squat: heavy"' in bad.text
+        form = await fake.click(ANN, bad.messages[-1], "Try again")
+        assert boxes(form) == ["40", "Goblet squat: heavy", "felt good"]
+        fake.clock[0] += timedelta(minutes=1)
+        await fake.submit(ANN, form, "40", "Goblet squat: 25 lb x 12, 12, 12\nPlank: 45s", "felt good")
+        assert "⭐ New best: Plank, 45s" in bad.messages[-1]["content"]
+        card = (await fake.click(ANN, room, "Workout")).messages[-1]
+        await fake.click(ANN, card, "Another day")
+        await fake.click(ANN, card, 3, values=["0"])
+        assert "last time 25 lb x 12, 12, 12" in words(card) and "Maybe 30 lb?" in words(card)
+        fake.clock[0] += timedelta(days=1)  # a rest day
+        card = (await fake.click(ANN, room, "Workout")).messages[-1]
+        assert "Today is a rest day. This one is next, on Tuesday" in words(card)
+        assert "😌 Rest day, next: Full body B on Tuesday" in shown(await gym(bot, fake))
+        other = await fake.submit(ANN, await fake.click(ANN, card, "Something else"), "Swim", "20", "")
+        assert "Ann: Swim, 20 min" in other.text and "Swim" in fake.in_channel("home")[-1]["content"]
+        await fake.click(ANN, card, "Did it")  # and the plan is still where it was
+        assert "Full body B" in card["content"]
+        asked = await fake.click(ANN, board, "Undo")
+        assert "Your latest: **Full body B" in asked.text
+        await fake.click(ANN, asked.messages[-1], "Yes")
+        assert plans.today(bot.conn, ANN, bot.today()).day.name == "Full body B"
+        told = "\n".join(m["content"] + str(m["embeds"]) for m in fake.in_channel("home"))
+        assert not any(word in told for word in ("squat", "Plank", "lb", "best", "felt"))
+
+    run(scenario)
+
+
+def test_a_plan_is_written_changed_swapped_and_removed(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        room = await gym(bot, fake)
+        mine = (await fake.click(BEN, room, "My plan")).messages[-1]
+        assert plans.parse(words(mine).split("```")[1])  # the example is a plan
+        form = await fake.click(BEN, mine, "paste my own")
+        typed = "Push\nPush-up 3x8-12\nBench 60"
+        bad = await fake.submit(BEN, form, "Ben's", typed)
+        assert 'read "Bench 60"' in bad.text and plans.get(bot.conn, BEN) is None
+        form = await fake.click(BEN, bad.messages[-1], "Try again")
+        assert boxes(form) == ["Ben's", typed]
+        await fake.submit(BEN, form, "Ben's", typed + "s\n\nWalk\nWalk 20min")
+        saved = bad.messages[-1]
+        assert "Which days suit you?" in words(saved) and "not medical advice" in words(saved)
+        assert plans.get(bot.conn, BEN).body == "Push\nPush-up 3x8-12\nBench 1x60s\n\nWalk\nWalk 20 min"
+        await fake.click(BEN, saved, 3, values=["6"])
+        await fake.click(BEN, saved, "Use these days")
+        assert plans.get(bot.conn, BEN).weekdays == (6,) and "What I share" in words(saved)
+
+        mine = (await fake.click(BEN, room, "My plan")).messages[-1]
+        assert labels(mine) == ["Change", "Days", "Pick another", "Remove"] and "Bench 1x60s" in words(mine) and "advice" not in words(mine)
+        await fake.click(BEN, (await fake.click(BEN, room, "Workout")).messages[-1], "Did it")
+        form = await fake.click(BEN, mine, "Change")
+        assert boxes(form) == ["Ben's", plans.get(bot.conn, BEN).body]
+        await fake.submit(BEN, form, "Ben's", "Push\nPush-up 3x8-12\n\nHike\nWalk 60 min")
+        assert "Hike" in words(mine) and plans.today(bot.conn, BEN, bot.today()).day.name == "Hike"
+        await fake.click(BEN, mine, "Days")
+        await fake.click(BEN, mine, "Use these days")  # the ones it had
+        assert plans.get(bot.conn, BEN).weekdays == (6,)
+        await fake.click(BEN, mine, "Remove")
+        await fake.click(BEN, mine, "Keep it")
+        stale = copy.deepcopy(mine)
+        await fake.click(BEN, mine, "Pick another")
+        assert "takes the place" in words(mine) and plans.get(bot.conn, BEN).name == "Ben's"
+        await fake.click(BEN, mine, 3, values=["walk"])
+        await fake.click(BEN, mine, "Start this plan")
+        assert plans.get(bot.conn, BEN).name == "Walk and stretch" and plans.today(bot.conn, BEN, bot.today()).index == 0
+        await fake.click(BEN, mine, "Remove")
+        await fake.click(BEN, mine, "Yes")
+        assert plans.get(bot.conn, BEN) is None and not mine["components"]
+        for label in ("Change", "Days"):
+            gone = await fake.click(BEN, stale, label)
+            assert gone.ephemeral and "don't have a plan" in gone.text
+        assert [r["user_id"] for r in bot.conn.execute("SELECT user_id FROM workouts")] == [BEN]
+        assert not any("plan" in m["content"] for m in fake.in_channel("home")[1:])  # nobody is told
+
+    run(scenario)
+
+
+def test_a_card_left_open_doesnt_log_a_plan_that_changed(run):
+    async def scenario(bot, fake):
+        room = await with_plan(bot, fake)
+        card = (await fake.click(ANN, room, "Workout")).messages[-1]
+        await fake.click(ANN, card, "Another day")
+        plans.edit(bot.conn, ANN, "Mine", "Only one\nWalk 20 min")
+        await fake.click(ANN, card, 3, values=["1"])
+        assert "Only one" in words(card) and "Another day" not in labels(card)
+        plans.edit(bot.conn, ANN, "Mine", "Other\nWalk 30 min")
+        assert "your plan has changed" in (await fake.click(ANN, card, "Did it")).text
+        plans.remove(bot.conn, ANN)
+        assert "your plan has changed" in (await fake.click(ANN, card, "Did it")).text
+        assert not bot.conn.execute("SELECT 1 FROM workouts").fetchone()
+
+    run(scenario)
+
+
+def test_progress_is_only_for_the_person_who_asks(run):
+    async def scenario(bot, fake):
+        room = await with_plan(bot, fake)
+        fitness.log(bot.conn, BEN, "Run", 99, "", bot.now())
+        drawn = []
+
+        async def render(chart, *args, filename="chart.png"):
+            drawn.append((chart.__name__, args))
+            return discord.File(io.BytesIO(b"png!"), filename)
+
+        draw, bot.render = bot.render, render
+        await fake.click(ANN, (await fake.click(ANN, room, "Workout")).messages[-1], "Did it")
+        opened = await fake.click(ANN, room, "Progress")
+        page = opened.messages[-1]
+        assert opened.ephemeral and page["attachments"] and "Only you see this" in page["content"] and labels(page) == ["Minutes", "Food", "Weight"]
+        assert list(drawn[-1][1][0]) == ["Ann"] and sum(drawn[-1][1][0]["Ann"].values()) == 12
+        assert values(page) == ["sec:Plank", "reps:Push-up"]
+        await fake.click(ANN, page, 3, values=["reps:Push-up"])
+        assert drawn[-1] == ("exercise_trend", ("Push-up", "reps", [(bot.today(), 8)]))
+        await fake.click(ANN, page, "Food")
+        assert drawn[-1][0] == "food_week"
+        await fake.click(ANN, page, "Weight")
+        form = await fake.click(ANN, page, "Log my weight")
+        bad = await fake.submit(ANN, form, "heavy")
+        assert "150.5" in bad.text and bad.ephemeral
+        await fake.submit(ANN, await fake.click(ANN, bad.messages[-1], "Try again"), "150.5")
+        assert drawn[-1] == ("weight_trend", ([(bot.today(), 150.5)],))
+        await fake.click(ANN, page, "Minutes")
+        assert drawn[-1][0] == "workout_minutes"
+        bot.render = draw
+        for label in ("Food", "Weight"):  # the real charts, empty and not
+            await fake.click(BEN, (await fake.click(BEN, room, "Progress")).messages[-1], label)
+        for exercise in values(page):
+            await fake.click(ANN, page, 3, values=[exercise])
+
+    run(scenario)
+
+
+def test_food_is_written_down_in_a_tap_and_told_to_nobody(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        room, posts = await gym(bot, fake), len(fake.in_channel("home"))
+        asked = await fake.click(ANN, room, "Food")
+        panel = asked.messages[-1]
+        assert asked.ephemeral and labels(panel) == ["Just me", "Both of us"]
+        await fake.click(ANN, panel, "Just me")
+        assert "Nothing written down yet" in words(panel) and "Only you see this" in words(panel) and labels(panel) == ["Something new", "Water"]
+        form = await fake.click(ANN, panel, "Something new")
+        what, when, groups = (row["component"] for row in form.callback["data"]["components"])
+        assert [o["value"] for o in when["options"] if o.get("default")] == ["dinner"] and len(groups["options"]) == 5
+        await fake.submit(ANN, form, "Oatmeal *hot*", ["breakfast"], ["grain", "fruit"])
+        assert "**Breakfast** Oatmeal \\*hot\\*" in words(panel) and "Take back Oatmeal *hot*" in labels(panel)
+        await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "Soup", [], [])  # the clock says when
+        assert "**Dinner** Soup" in words(panel)
+        await fake.click(ANN, panel, 3, values=[values(panel)[1]])
+        assert words(panel).count("Oatmeal") == 3 and "**Dinner** Oatmeal" in words(panel)  # twice on the list, once on the button
+        await fake.click(ANN, panel, "Water")
+        await fake.click(ANN, panel, "Water")
+        assert "2 glasses" in words(panel) and "Take back a glass" in labels(panel)
+        await fake.click(ANN, panel, "Take back")
+        assert "1 glass of water" in words(panel)
+        panel = (await fake.click(ANN, room, "Food")).messages[-1]
+        stale = copy.deepcopy(panel)
+        await fake.click(ANN, panel, "Take back")
+        assert words(panel).count("Oatmeal") == 1 and "Take back Soup" in labels(panel)
+        assert "isn't on today's list" in (await fake.click(ANN, stale, "Take back")).text
+        for _ in range(2):
+            await fake.click(ANN, panel, "Take back")
+        assert "Nothing written down yet" in words(panel) and "Take back a glass" in labels(panel)
+        await fake.click(ANN, panel, "Take back")
+        assert labels(panel) == ["Something new", "Water"] and points.balance(bot.conn, ANN) == 0
+
+        prefs.change(bot.conn, ANN, numbers=True)
+        form = await fake.click(ANN, panel, "Something new")
+        assert len(form.callback["data"]["components"]) == 5
+        bad = await fake.submit(ANN, form, "Rice", ["lunch"], ["grain"], "lots", "4")
+        assert "whole number" in bad.text and food.day(bot.conn, ANN, bot.today()) == []
+        form = await fake.click(ANN, bad.messages[-1], "Try again")
+        rows = [row["component"] for row in form.callback["data"]["components"]]
+        assert (rows[0]["value"], rows[3]["value"], rows[4]["value"]) == ("Rice", "lots", "4")
+        assert [o["value"] for row in rows[1:3] for o in row["options"] if o.get("default")] == ["lunch", "grain"]
+        await fake.submit(ANN, form, "Rice", ["lunch"], ["grain"], "200", "4")
+        assert "**Lunch** Rice · 200 cal, 4 g protein" in words(bad.messages[-1])
+        assert len(fake.in_channel("home")) == posts and "Rice" not in shown(await gym(bot, fake)) + shown(await redraw(bot, fake))
+
+        fake.clock[0] = fake.clock[0].replace(hour=2) + timedelta(days=1)
+        panel = (await fake.click(ANN, room, "Food")).messages[-1]
+        assert "**Lunch** Rice" in words(panel)  # still the same day at 2 AM
+        fake.clock[0] += timedelta(hours=1)
+        assert "isn't on today's list" in (await fake.click(ANN, panel, "Take back")).text
+        await fake.click(ANN, panel, "Water")
+        assert "Rice" not in words(panel).split("Take back")[0] and values(panel)
+
+    run(scenario)
+
+
+def test_each_person_decides_what_the_other_sees(run):
+    async def scenario(bot, fake):
+        room = await with_plan(bot, fake, "Secret day\nSecret lift 3x8-12\n\nHidden day\nWalk 20 min")
+        sharing = await fake.click(ANN, room, "What I share")
+        card = sharing.messages[-1]
+        assert sharing.ephemeral and "can read its database" in words(card) and "Food**: only you see it" in words(card)
+        await fake.click(ANN, card, "Turn on calories")
+        food.add(bot.conn, ANN, "Cake_with_cream", bot.now(), calories=451, protein=7)
+        food.drink(bot.conn, ANN, 3, bot.today())
+        assert "Secret day" in shown(await gym(bot, fake)) and "Cake" not in shown(await gym(bot, fake))
+        await fake.click(ANN, card, "Share my food")
+        text = shown(await gym(bot, fake))
+        assert "🍎 Cake\\_with\\_cream\n💧 3 glasses of water" in text and "451" not in text
+        await fake.click(ANN, card, "Keep my food private")
+        await fake.click(ANN, card, "Keep my plan private")
+        fitness.log_weight(bot.conn, ANN, 154.5, bot.today())
+
+        posts = len(fake.in_channel("home"))
+        workout = (await fake.click(ANN, room, "Workout")).messages[-1]
+        await fake.submit(ANN, await fake.click(ANN, workout, "Change the numbers"), "45", "Secret lift: 185 lb x 5", "secret note")
+        assert "Ann: Workout, 45 min" in fake.in_channel("home")[posts]["content"]
+        for job in bot.jobs:
+            await job.run(bot.today())
+        for name in ("fit week", "fit history", "recap"):
+            await fake.command(BEN, name)
+        def told():
+            return str([(m["content"], m["embeds"], m["components"]) for m in fake.messages.values() if not m["flags"] & 64])
+
+        await gym(bot, fake), await redraw(bot, fake)
+        everything = told()
+        await fake.click(ANN, (await fake.click(ANN, await redraw(bot, fake), "Undo")).messages[-1], "Yes")
+        await gym(bot, fake), await redraw(bot, fake)
+        assert "Ann: Workout, 45 min" in everything and "Ann: Workout, 45 min" not in told()
+        everything += told()
+        for secret in ("ecret", "Hidden day", "185", "Cake", "451", "154.5", "glasses"):
+            assert secret not in everything, secret
+
+        await fake.click(ANN, card, "Share my plan")
+        assert "Today: Secret day" in shown(await gym(bot, fake))
+        await fake.click(ANN, card, "Delete my food log")
+        await fake.click(ANN, card, "Keep it")
+        assert food.day(bot.conn, ANN, bot.today())
+        await fake.click(ANN, card, "Delete my food log")
+        await fake.click(ANN, card, "Yes")
+        assert not food.day(bot.conn, ANN, bot.today()) and not food.water(bot.conn, ANN, bot.today())
+
+    run(scenario)
+
+
+def test_the_workouts_room_and_its_answers_at_their_fullest(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, now, line = bot.conn, bot.now(), "_" * 37
+        conn.execute("UPDATE members SET name=?", ("_" * 32,))
+        body = "\n\n".join("*" * 40 + "\n" + "\n".join(f"{line}{chr(97 + n)}{day} 10x90-100" for n in range(12)) for day in range(4))
+        for uid in (ANN, BEN):
+            plans.save(conn, uid, "`" * 40, body, (0, 1, 2))
+            prefs.change(conn, uid, share_food=True, numbers=True)
+            for n in range(40):
+                food.add(conn, uid, f"{n:02}" + "_" * 78, now, groups=food.GROUPS, calories=5000, protein=500)
+            food.drink(conn, uid, 30, bot.today())
+            for _ in range(4):
+                today = plans.today(conn, uid, bot.today())
+                lifts = plans.parse_log("\n".join(f"{e.name}: 1494.5 lb x {', '.join(['100'] * 10)}" for e in today.day.exercises))
+                plans.log_planned(conn, uid, today, today.index, 600, lifts, "x" * 200, now)
+        room = await gym(bot, fake)  # the fake enforces 40 components and 4000 characters
+        assert shown(room).count("🍎") == 2
+        await redraw(bot, fake)
+        card = (await fake.click(ANN, room, "Workout")).messages[-1]
+        assert words(card).count("last time 1494.5 lb") == 12 and words(card).count("Maybe 1499.5 lb?") == 12
+        await fake.click(ANN, card, "Another day")
+        await fake.click(ANN, card, 3, values=["3"])
+        form = await fake.click(ANN, card, "Change the numbers")
+        typed = boxes(form)[1].replace("1494.5", "1500")
+        await fake.submit(ANN, form, "600", typed, "x" * 200)
+        assert card["content"].count("New best") == 12
+        mine = (await fake.click(ANN, room, "My plan")).messages[-1]
+        assert boxes(await fake.click(ANN, mine, "Change"))[1] == body
+        for label in ("Food", "What I share"):
+            await fake.click(ANN, room, label)
+        page = (await fake.click(ANN, room, "Progress")).messages[-1]
+        assert len(values(page)) == 25
+        await fake.click(ANN, page, 3, values=[values(page)[0]])
+
+    run(scenario)
+
+
+def test_the_workouts_room_turns_over_at_three_and_keeps_to_one_message(run):
+    async def scenario(bot, fake):
+        room = await with_plan(bot, fake)
+        fitness.log(bot.conn, ANN, "Walk", 30, "", bot.now())
+        assert "1 of 3" in shown(await gym(bot, fake)) and "💪 Today: Push" in shown(room)
+        for hour, line in ((2, "💪 Today: Push"), (3, "😌 Rest day, next: Push tomorrow")):
+            fake.clock[0] = datetime(2027, 1, 14, hour, tzinfo=TZ)
+            assert line in shown(await gym(bot, fake))
+        fake.clock[0] = datetime(2027, 1, 18, 9, tzinfo=TZ)
+        assert "**Ann** · 0 of 3 workout days" in shown(await gym(bot, fake))
+        for name, options in (("fit log", {"kind": "Walk", "minutes": 20}), ("fit week", {}), ("fit history", {})):
+            assert (await fake.command(ANN, name, channel=int(room["channel_id"]), **options)).ephemeral, name
+        assert "Walk, 20 min" in fake.in_channel("home")[-1]["content"] and (await gym(bot, fake)) is room
+        assert survives_a_restart(bot, room)
 
     run(scenario)
