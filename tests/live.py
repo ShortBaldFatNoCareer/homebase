@@ -466,7 +466,7 @@ async def workouts_and_food(bot, live):
     await live.submit(ANN, await live.click(ANN, panel, "Something new"), "zzzz", [])
     await live.submit(ANN, await live.click(ANN, panel, "Type the numbers"), "Bar test", "190", "4", "29", "7.5")
     await live.submit(ANN, await live.click(ANN, panel, "Daily targets"), "2000", "100", "", "")
-    assert "So far" in shown(panel) and "of 2,000" in shown(panel)
+    assert "So far" in panel["content"] and "of 2,000" in panel["content"]
     await bot.get_cog("Workouts").refresh()
     assert "Bar test" in shown(room) and " cal" not in shown(room)
 
