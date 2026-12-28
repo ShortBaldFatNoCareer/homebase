@@ -2899,17 +2899,11 @@ def test_food_is_written_down_in_a_tap_and_told_to_nobody(run):
         await fake.click(ANN, panel, "Take back")
         assert labels(panel) == ["Something new", "Water"] and points.balance(bot.conn, ANN) == 0
 
-        prefs.change(bot.conn, ANN, numbers=True)
-        form = await fake.click(ANN, panel, "Something new")
-        assert len(form.callback["data"]["components"]) == 5
-        bad = await fake.submit(ANN, form, "Rice", ["lunch"], ["grain"], "lots", "4")
-        assert "whole number" in bad.text and food.day(bot.conn, ANN, bot.today()) == []
+        bad = await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "   ", ["lunch"], ["grain"])
         form = await fake.click(ANN, bad.messages[-1], "Try again")
-        rows = [row["component"] for row in form.callback["data"]["components"]]
-        assert (rows[0]["value"], rows[3]["value"], rows[4]["value"]) == ("Rice", "lots", "4")
-        assert [o["value"] for row in rows[1:3] for o in row["options"] if o.get("default")] == ["lunch", "grain"]
-        await fake.submit(ANN, form, "Rice", ["lunch"], ["grain"], "200", "4")
-        assert "**Lunch** Rice · 200 cal, 4 g protein" in words(bad.messages[-1])
+        assert [o["value"] for row in form.callback["data"]["components"][1:] for o in row["component"]["options"] if o.get("default")] == ["lunch", "grain"]
+        await fake.submit(ANN, form, "Rice", ["lunch"], ["grain"])
+        assert "**Lunch** Rice" in words(bad.messages[-1])
         assert len(fake.in_channel("home")) == posts and "Rice" not in shown(await gym(bot, fake)) + shown(await redraw(bot, fake))
 
         fake.clock[0] = fake.clock[0].replace(hour=2) + timedelta(days=1)
@@ -2919,6 +2913,68 @@ def test_food_is_written_down_in_a_tap_and_told_to_nobody(run):
         assert "isn't on today's list" in (await fake.click(ANN, panel, "Take back")).text
         await fake.click(ANN, panel, "Water")
         assert "Rice" not in words(panel).split("Take back")[0] and values(panel)
+
+    run(scenario)
+
+
+def test_macros_are_looked_up_or_typed_and_add_up_in_private(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        room, posts = await gym(bot, fake), len(fake.in_channel("home"))
+        card = (await fake.click(ANN, room, "What I share")).messages[-1]
+        await fake.click(ANN, card, "Turn on calories and macros")
+        await fake.click(ANN, card, "Share my food")
+        panel = (await fake.click(ANN, room, "Food")).messages[-1]
+        assert labels(panel) == ["Something new", "Water", "Daily targets"] and "So far" not in words(panel)
+
+        look = await fake.click(ANN, panel, "Something new")
+        await fake.submit(ANN, look, "bananas", ["breakfast"])
+        assert "Which one is closest?" in words(panel) and "USDA" in words(panel)
+        form = await fake.click(ANN, panel, 3, values=[values(panel)[0]])
+        size, count = (row["component"] for row in form.callback["data"]["components"])
+        assert size["options"][0]["label"] == "1 banana" and size["options"][0]["default"] and "122 cal, 1 g protein, 29 g carbs, 0 g fat" in str(size)
+        bad = await fake.submit(ANN, form, ["0"], "lots")
+        assert "should be a number" in bad.text and not food.day(bot.conn, ANN, bot.today())
+        form = await fake.click(ANN, bad.messages[-1], "Try again")
+        await fake.submit(ANN, form, ["0"], "1 1/2")
+        panel = bad.messages[-1]
+        assert "**Breakfast** Banana, raw, 1.5 × banana · 183 cal, 1 g protein, 43 g carbs, 1 g fat" in words(panel)
+        assert food.day(bot.conn, ANN, bot.today())[0]["groups"] == "fruit"
+
+        await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "zzz *qqq*", ["snack"])
+        assert "I don't know zzz \\*qqq\\* yet" in words(panel) and labels(panel) == ["Type the numbers", "Look again", "Back"]
+        form = await fake.click(ANN, panel, "Type the numbers")
+        assert boxes(form)[0] == "zzz *qqq*"
+        bad = await fake.submit(ANN, form, "Bar", "190", "4", "a lot", "")
+        assert "Carbs should be a number" in bad.text
+        form = await fake.click(ANN, bad.messages[-1], "Try again")
+        assert boxes(form)[:4] == ["Bar", "190", "4", "a lot"]
+        await fake.submit(ANN, form, "Bar", "190", "4", "29g", "7,5")
+        panel = bad.messages[-1]
+        assert "**Snack** Bar · 190 cal, 4 g protein, 29 g carbs, 8 g fat" in words(panel)
+        assert "**So far** 373 cal, 5 g protein, 72 g carbs, 9 g fat" in words(panel) and "no number" not in words(panel)
+
+        low = await fake.submit(ANN, await fake.click(ANN, panel, "Daily targets"), "800", "", "", "")
+        assert "1,200 or more" in low.text and food.targets(bot.conn, ANN) == {}
+        await fake.submit(ANN, await fake.click(ANN, panel, "Daily targets"), "2000", "4", "", "")
+        assert "Calories: 373 of 2,000\n▰▱" in words(panel) and "Protein: 5 of 4 g\n▰▰▰▰▰▰▰▰▰▰" in words(panel)
+        assert "over" not in words(panel).lower() and "left" not in words(panel).lower()
+        assert boxes(await fake.click(ANN, panel, "Daily targets"))[:2] == ["2000", "4"]
+        await fake.click(ANN, panel, 3, values=[values(panel)[0]])
+        assert "190 cal" in words(panel).split("Bar")[-1] or words(panel).count("190 cal") == 2
+        await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "toast", [])
+        await fake.click(ANN, panel, "Back")
+        assert "## 🍎 Today" in words(panel)
+
+        page = (await fake.click(ANN, room, "Progress")).messages[-1]
+        assert labels(page) == ["Minutes", "Food", "Macros", "Weight"]
+        await fake.click(ANN, page, "Macros")
+        assert "Macros" not in labels((await fake.click(BEN, room, "Progress")).messages[-1])
+        seen = shown(await gym(bot, fake))
+        assert "Banana, raw" in seen and not any(secret in seen for secret in ("cal", "2,000", "protein", "▰")) and len(fake.in_channel("home")) == posts
+        await fake.click(ANN, card, "Turn off calories and macros")
+        panel = (await fake.click(ANN, room, "Food")).messages[-1]
+        assert "190" not in words(panel) and "Daily targets" not in labels(panel)
 
     run(scenario)
 
@@ -2982,7 +3038,8 @@ def test_the_workouts_room_and_its_answers_at_their_fullest(run):
             plans.save(conn, uid, "`" * 40, body, (0, 1, 2))
             prefs.change(conn, uid, share_food=True, numbers=True)
             for n in range(40):
-                food.add(conn, uid, f"{n:02}" + "_" * 78, now, groups=food.GROUPS, calories=5000, protein=500)
+                food.add(conn, uid, f"{n:02}" + "_" * 78, now, groups=food.GROUPS, **food.MOST)
+            food.set_targets(conn, uid, **food.MOST)
             food.drink(conn, uid, 30, bot.today())
             for _ in range(4):
                 today = plans.today(conn, uid, bot.today())
@@ -3003,8 +3060,13 @@ def test_the_workouts_room_and_its_answers_at_their_fullest(run):
         assert boxes(await fake.click(ANN, mine, "Change"))[1] == body
         for label in ("Food", "What I share"):
             await fake.click(ANN, room, label)
+        panel = (await fake.click(ANN, room, "Food")).messages[-1]
+        await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "chicken", [])
+        for number in range(24):  # every name and size fits on its menu
+            await fake.click(ANN, panel, 3, values=[values(panel)[number]])
+        await fake.submit(ANN, await fake.click(ANN, panel, "Look again"), "*" * 80, [])
         page = (await fake.click(ANN, room, "Progress")).messages[-1]
-        assert len(values(page)) == 25
+        assert len(values(page)) == 25 and "Your plan this week: 1 of 3 days" in words(page)
         await fake.click(ANN, page, 3, values=[values(page)[0]])
 
     run(scenario)

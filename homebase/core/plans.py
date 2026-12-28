@@ -349,6 +349,17 @@ def log_planned(conn, user_id: int, drawn: Today, index: int, minutes: int, lift
 
 
 # ---- progress
+def progress(conn, user_id: int, today: date) -> tuple[int, int, int] | None:
+    """How far someone is with their plan: (its days done this week, days a week, workouts from it so far)."""
+    plan = get(conn, user_id)
+    if plan is None:
+        return None
+    start = clock.week_start(today)
+    week, every = conn.execute("SELECT COUNT(DISTINCT CASE WHEN local_date BETWEEN ? AND ? THEN local_date END), COUNT(*) FROM workouts WHERE user_id=? AND plan_id=?",
+                               (start.isoformat(), (start + timedelta(days=6)).isoformat(), user_id, plan.id)).fetchone()
+    return week, len(plan.weekdays), every
+
+
 def _amount(lift: Lift, measure: str) -> float | None:
     if measure == "lb":
         return lift.tenths and lift.tenths / 10

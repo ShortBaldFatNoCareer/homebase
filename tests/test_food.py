@@ -58,24 +58,52 @@ def test_usuals_are_the_frequent_then_the_new(conn, now):
     assert len(food.usuals(conn, ANN, now.date())) == 25 and food.usuals(conn, BEN, now.date()) == []
 
 
-def test_calories_and_protein_are_kept_only_when_turned_on(conn, now):
+def test_macros_are_kept_only_when_turned_on(conn, now):
     def last():
-        row = food.day(conn, ANN, now.date())[-1]
-        return row["calories"], row["protein"]
+        return tuple(food.day(conn, ANN, now.date())[-1][macro] for macro in food.MOST)
 
     food.add(conn, ANN, "Toast", now, calories=99999, protein=5)
-    assert last() == (None, None)
+    assert last() == (None,) * 4
     prefs.change(conn, ANN, numbers=True)
-    food.add(conn, ANN, "Toast", now, calories=200, protein=0)
-    assert last() == (200, 0)
+    food.add(conn, ANN, "Toast", now, calories=200, protein=0, fat=3)
+    assert last() == (200, 0, None, 3)
     food.repeat(conn, ANN, food.day(conn, ANN, now.date())[-1]["id"], now)
-    assert last() == (200, 0)
-    for wrong in ({"calories": 5001}, {"protein": 501}, {"calories": -1}):
+    assert last() == (200, 0, None, 3)
+    for wrong in ({"calories": 5001}, {"protein": 501}, {"carbs": 1001}, {"fat": 501}, {"calories": -1}):
         with pytest.raises(UserError):
             food.add(conn, ANN, "Toast", now, **wrong)
     prefs.change(conn, ANN, numbers=False)
     food.repeat(conn, ANN, food.day(conn, ANN, now.date())[-1]["id"], now)
-    assert last() == (None, None)
+    assert last() == (None,) * 4
+
+
+def test_a_day_adds_up_only_what_is_known(conn, now):
+    prefs.change(conn, ANN, numbers=True)
+    food.add(conn, ANN, "Soup", now)
+    assert set(food.totals(food.day(conn, ANN, now.date())).values()) == {None}
+    food.add(conn, ANN, "Toast", now, calories=200, protein=0)
+    food.add(conn, ANN, "Egg", now - DAY, calories=70, protein=6)
+    food.add(conn, ANN, "Egg", now, calories=70, protein=6)
+    week = food.macro_week(conn, ANN, now.date())
+    assert len(week) == 7 and list(week.values())[-2:] == [{"calories": 70, "protein": 6, "carbs": None, "fat": None},
+                                                         {"calories": 270, "protein": 6, "carbs": None, "fat": None}]
+    assert set(food.macro_week(conn, BEN, now.date())[now.date()].values()) == {None}
+
+
+def test_targets_are_their_own_and_never_very_low(conn, now):
+    with pytest.raises(UserError, match="are off"):
+        food.set_targets(conn, ANN, calories=2000)
+    prefs.change(conn, ANN, numbers=True)
+    assert food.targets(conn, ANN) == {}
+    food.set_targets(conn, ANN, calories=2000, protein=120)
+    food.set_targets(conn, ANN, calories=1200, carbs=None, fat=60)
+    assert food.targets(conn, ANN) == {"calories": 1200, "fat": 60} and food.targets(conn, BEN) == {}
+    for wrong in ({"calories": 1199}, {"calories": 0}, {"calories": 5001}, {"protein": 0}, {"fat": -5}):
+        with pytest.raises(UserError):
+            food.set_targets(conn, ANN, **wrong)
+    assert food.targets(conn, ANN) == {"calories": 1200, "fat": 60}
+    food.forget(conn, ANN)
+    assert food.targets(conn, ANN) == {}
 
 
 def test_water_goes_up_and_down_but_never_below_nothing(conn, now):

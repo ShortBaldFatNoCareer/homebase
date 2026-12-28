@@ -55,10 +55,10 @@ What you add, change or remove is told in the chat, and Discord's own Events lis
 
 1. Wilson with his dumbbell, then a few lines for each of you, side by side and never compared: workout days this week, what's next in your plan, and what you had today if you share it.
 2. 💪 Workout: your next day with last time's numbers and a small idea when it got easy. *Did it* logs it in one tap. The same button on today's message opens the same card.
-3. 🍎 Food: today's list, one tap for something you often have, and water. 📝 My plan: write or paste your own, or start from one of five. 📈 Progress: your graphs and your weight.
-4. 👀 What I share: your plan's day names are shared until you say otherwise, and your food is private until you say otherwise. Nobody else ever sees weights, calories or protein.
+3. 🍎 Food: today's list, one tap for something you often have, and water. With macros on, *Something new* looks a food up by name, and the day adds up next to your own targets. 📝 My plan: write or paste your own, or start from one of five. 📈 Progress: how far you are with your plan, your graphs and your weight.
+4. 👀 What I share: your plan's day names are shared until you say otherwise, and your food is private until you say otherwise. Nobody else ever sees weights, calories, macros or targets.
 
-A finished workout is told in the chat, as always. Food never is, and nothing here reminds you or keeps score.
+A finished workout is told in the chat, as always. Food never is, and nothing here reminds you or keeps score. Totals and targets are there only for someone who asked for them.
 
 ## A day
 

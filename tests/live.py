@@ -459,15 +459,26 @@ async def workouts_and_food(bot, live):
     await bot.get_cog("Workouts").refresh()
     assert "Soup test" in shown(room) and "1 glass" in shown(room)
 
+    await live.click(ANN, (await live.click(ANN, room, "What I share")).messages[-1], "Turn on")
+    panel = (await live.click(ANN, room, "Food")).messages[-1]
+    await live.submit(ANN, await live.click(ANN, panel, "Something new"), "chicken", ["dinner"])
+    await live.submit(ANN, await live.click(ANN, panel, 3, values=values(panel)[:1]), ["0"], "1 1/2")
+    await live.submit(ANN, await live.click(ANN, panel, "Something new"), "zzzz", [])
+    await live.submit(ANN, await live.click(ANN, panel, "Type the numbers"), "Bar test", "190", "4", "29", "7.5")
+    await live.submit(ANN, await live.click(ANN, panel, "Daily targets"), "2000", "100", "", "")
+    assert "So far" in panel["content"] and "of 2,000" in panel["content"]
+    await bot.get_cog("Workouts").refresh()
+    assert "Bar test" in shown(room) and " cal" not in shown(room)
+
     page = (await live.click(ANN, room, "Progress")).messages[-1]
     await live.click(ANN, page, 3, values=values(page)[:1])
-    for label in ("Food", "Weight"):
+    for label in ("Food", "Macros", "Weight"):
         await live.click(ANN, page, label)
         assert page["attachments"][0].get("width"), "a graph is missing"
     await live.submit(ANN, await live.click(ANN, page, "Log my weight"), "150.5")
     await live.click(ANN, page, "Minutes")
     card = (await live.click(ANN, room, "What I share")).messages[-1]
-    for label in ("Keep my plan", "Keep my food", "Turn on", "Delete", "Yes"):
+    for label in ("Keep my plan", "Keep my food", "Turn off", "Delete", "Yes"):
         await live.click(ANN, card, label)
     for label in ("Days", "Use these days", "Pick another"):
         await live.click(ANN, mine, label)

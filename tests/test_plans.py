@@ -350,3 +350,17 @@ def test_a_line_with_more_than_one_goal_is_not_guessed(line):
 def test_boxes_and_bars_around_a_name_are_left_out():
     assert plans.parse("Push\n- [ ] Squat 3x10\n[x] Row | 3x8\nPlank 3x20-30s\nHold 20 - 30 sec") == (
         plans.Day("Push", (Exercise("Squat", 3, 10, 10), Exercise("Row", 3, 8, 8), Exercise("Plank", 3, 20, 30, "sec"), Exercise("Hold", 1, 20, 30, "sec"))),)
+
+
+def test_progress_counts_the_days_of_this_plan(conn, now):
+    assert plans.progress(conn, ANN, now.date()) is None
+    start(conn, weekdays=(1, 2, 4))
+    assert plans.progress(conn, ANN, now.date()) == (0, 3, 0)
+    do(conn, now - 7 * DAY)
+    do(conn, now)
+    do(conn, now + timedelta(minutes=1))  # twice in a day is one day
+    fitness.log(conn, ANN, "Run", 30, "", now - DAY)  # not from the plan
+    assert plans.progress(conn, ANN, now.date()) == (1, 3, 3) and plans.progress(conn, BEN, now.date()) is None
+    fitness.undo_last(conn, ANN, now + timedelta(minutes=2))
+    start(conn, weekdays=(1,))
+    assert plans.progress(conn, ANN, now.date()) == (0, 1, 0)
