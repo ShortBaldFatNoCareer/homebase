@@ -18,7 +18,8 @@ def slot_for(now: datetime) -> str:
     return next((slot for slot, ends in SLOTS.items() if now.hour < ends), "snack")
 
 
-def _check(macros: dict[str, int | None], fewest: int = 0) -> None:
+def check(macros: dict[str, int | None], fewest: int = 0) -> None:
+    """Refuse numbers nobody eats."""
     for word, value in macros.items():
         if value is not None and not fewest <= value <= MOST[word]:
             raise UserError(f"{word.capitalize()} should be between {fewest} and {MOST[word]:,}.")
@@ -31,7 +32,7 @@ def add(conn, user_id: int, what: str, now: datetime, *, slot: str | None = None
         raise UserError(f"Say what you had in up to {MOST_WHAT} characters.")
     if not prefs.get(conn, user_id).numbers:
         macros = {}
-    _check(macros)
+    check(macros)
     with db.tx(conn):
         conn.execute("INSERT INTO foods(user_id,slot,what,groups,calories,protein,carbs,fat,local_date,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)",
                      (user_id, slot or slot_for(now), what, ",".join(g for g in GROUPS if g in groups), *map(macros.get, MOST),
@@ -111,7 +112,7 @@ def set_targets(conn, user_id: int, **macros: int | None) -> None:
     """Replace all of them. One that is left out goes away."""
     if not prefs.get(conn, user_id).numbers:
         raise UserError("Calories and macros are off now. Turn them on under 👀 What I share first.")
-    _check(macros, 1)
+    check(macros, 1)
     if (macros.get("calories") or FEWEST_CALORIES) < FEWEST_CALORIES:
         raise UserError(f"I keep calorie targets at {FEWEST_CALORIES:,} or more. Lower ones are something to plan with a doctor.")
     with db.tx(conn):

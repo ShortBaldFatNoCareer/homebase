@@ -157,8 +157,17 @@ ALTER TABLE foods ADD COLUMN fat INTEGER;
 CREATE TABLE food_targets (user_id INTEGER PRIMARY KEY, calories INTEGER, protein INTEGER, carbs INTEGER, fat INTEGER);
 """
 
+# servings is empty for a recipe saved before it was asked. The macros are for one serving, typed by hand. Empty ones are worked out from the ingredients
+RECIPES_SCHEMA = """
+ALTER TABLE recipes ADD COLUMN servings INTEGER;
+ALTER TABLE recipes ADD COLUMN calories INTEGER;
+ALTER TABLE recipes ADD COLUMN protein INTEGER;
+ALTER TABLE recipes ADD COLUMN carbs INTEGER;
+ALTER TABLE recipes ADD COLUMN fat INTEGER;
+"""
+
 MIGRATIONS = [SCHEMA, WILSON_SCHEMA, CARE_SCHEMA, COZY_SCHEMA, DREAMS_SCHEMA, GROCERIES_ROOM, SPLIT_SCHEMA,
-              THANKS_SCHEMA, GOOGLE_SCHEMA, PLANS_SCHEMA, MACROS_SCHEMA]  # append new scripts; never edit a released one
+              THANKS_SCHEMA, GOOGLE_SCHEMA, PLANS_SCHEMA, MACROS_SCHEMA, RECIPES_SCHEMA]  # append new scripts; never edit a released one
 
 
 def connect(path) -> sqlite3.Connection:

@@ -49,7 +49,7 @@ class Food:
         return {macro: round(amount * grams / 100) for macro, amount in zip(MACROS, self.macros)}
 
 
-def _words(text: str) -> tuple[str, ...]:
+def words(text: str) -> tuple[str, ...]:
     """Lower case and without a plural, so that eggs finds egg and berries finds berry."""
     out = []
     for word in re.findall(r"[a-z0-9]+", text.lower().replace("'", "").replace("’", "")):
@@ -77,7 +77,7 @@ def _foods() -> tuple[Food, ...]:
     out = []
     for number, line in enumerate(gzip.decompress(FOODS.read_bytes()).decode().split("\n")):
         name, more, group, macros, portions, usual = line.split("|")
-        out.append(Food(number, name, _words(name), _words(name.partition(",")[0]), frozenset(_words(more)), group, tuple(map(float, macros.split(","))), _portions(portions, float(usual))))
+        out.append(Food(number, name, words(name), words(name.partition(",")[0]), frozenset(words(more)), group, tuple(map(float, macros.split(","))), _portions(portions, float(usual))))
     return tuple(out)
 
 
@@ -99,8 +99,8 @@ def _spelled(word: str) -> str:
 
 def find(text: str) -> list[Food]:
     """The best matches first: foods with every word, or with the most of them when none has all."""
-    asked = [_spelled(word) for word in _words(text) if word not in SMALL_WORDS]
-    unwanted = set(_words(" ".join(re.findall(r"\b(?:no|without)\s+(\w+)", text.lower()))))
+    asked = [_spelled(word) for word in words(text) if word not in SMALL_WORDS]
+    unwanted = set(words(" ".join(re.findall(r"\b(?:no|without)\s+(\w+)", text.lower()))))
     asked = [word for word in asked if word not in unwanted] or asked
     if not asked:
         return []
@@ -122,6 +122,12 @@ def find(text: str) -> list[Food]:
             scored.append((-hits, -score, food.id, food))
     scored.sort()
     return [food for hits, _, _, food in scored if hits == scored[0][0]][:MOST_FOUND]
+
+
+def exact(text: str) -> Food | None:
+    """The best match, when every word of it is in the name as it's typed."""
+    asked, found = set(words(text)) - SMALL_WORDS, find(text)
+    return found[0] if found and asked <= {*found[0].words, *found[0].more} else None
 
 
 def how_many(text: str) -> Fraction:

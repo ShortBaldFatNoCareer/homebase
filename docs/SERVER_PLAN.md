@@ -21,7 +21,7 @@ A small, warm server where the first thing you see is Wilson, and everything you
 | 🎁 rewards | Spend points: what you each have, a *Get* button with the price for each reward (green once someone can afford it), what's waiting to happen, and the shared goal as a picture. One message. |
 | 💪 workouts-and-food | What's next in each workout plan, and buttons for a workout, food, your plan, your progress and what you share. One message. |
 | 💬 chat | Talk. Wilson also posts here: hellos and goodnights, notes, and one running post of what got done |
-| 🛒 groceries | One shared list, tap to add or check off. One message. |
+| 🛒 groceries | One shared list, tap to add or check off, and *Recipes*: save one, plan it, shop for it, or write down that you had some. One message. |
 | 📸 photos | Photos of the two of you, trips, projects and Wilson, each with a button to add another |
 
 A room's name says what you do there, and each thing has one obvious room. Spending points, planning and bills have their own, because buttons for them on the dashboard were easy to miss.

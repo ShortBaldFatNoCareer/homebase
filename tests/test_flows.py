@@ -7,6 +7,7 @@ import asyncio
 import copy
 import io
 import itertools
+import json
 import logging
 import re
 from datetime import datetime, timedelta
@@ -624,7 +625,7 @@ def test_grocery_buttons_and_meals(run):
         await fake.submit(BEN, opened, "milk, 2 eggs")
         await fake.command(ANN, "grocery list")
         recipe = await fake.command(ANN, "meal recipe_add")
-        await fake.submit(ANN, recipe, "Tacos", "shells, beans", "")
+        await fake.submit(ANN, recipe, "Tacos", "4", "shells, beans", "")
         await fake.suggest(ANN, "meal plan", "recipe", day="today")
         choice = (await fake.suggest(ANN, "meal plan", "recipe"))[0]["value"]
         await fake.command(ANN, "meal plan", day="today", recipe=choice, cook=BEN)
@@ -1330,7 +1331,7 @@ def test_notes_tuck_in_wilson_photos_surprise_and_countdown(run):
 
         await fake.command(ANN, "meal surprise")
         recipe = await fake.command(ANN, "meal recipe_add")
-        await fake.submit(ANN, recipe, "Tacos", "shells", "")
+        await fake.submit(ANN, recipe, "Tacos", "4", "shells", "")
         pick = await fake.command(ANN, "meal surprise")
         await fake.click(BEN, pick.messages[-1], "Pick again")
         await fake.click(BEN, pick.messages[-1], "Plan it tonight")
@@ -1756,6 +1757,7 @@ def test_start_here_explains_the_server_with_buttons_that_exist(run):
         await household(fake)
         cog = bot.get_cog("Guide")
         await cog.refresh()
+        await bot.get_cog("Groceries").refresh()
         guide, = fake.in_channel("guide")
         text = shown(guide)
         assert guide["pinned"] and [a["filename"] for a in guide["attachments"]] == ["start-here.png"] and "House rules" in text
@@ -1767,10 +1769,10 @@ def test_start_here_explains_the_server_with_buttons_that_exist(run):
         panel = (await fake.click(ANN, board, "Wilson")).messages[-1]
         more = (await fake.click(ANN, board, "More")).messages[-1]
         store.starter(bot.conn)
-        real = {label for message in (board, panel, more, await calendar(bot, fake), await rewards(bot, fake))
+        real = {label for message in (board, panel, more, await calendar(bot, fake), await rewards(bot, fake), fake.in_channel("groceries")[0])
                 for label in labels(message)} | {"It happened"}
         named = re.findall(r"\*\*[^\w\s*]+ ?([\w ]+)\*\*", text)
-        assert len(named) == 6 and "**Get**" in text and {name.strip() for name in named} <= {label.lstrip("☰ ") for label in real}
+        assert len(named) == 7 and "**Get**" in text and {name.strip() for name in named} <= {label.lstrip("☰ ") for label in real}
 
         helped = await fake.click(BEN, guide, "Help")
         assert helped.ephemeral and "Getting started" in str(helped.messages[-1]["embeds"])
@@ -2098,7 +2100,7 @@ def test_the_grocery_and_photo_rooms_explain_themselves(run):
             await bot.get_cog("Groceries").refresh()
             await bot.get_cog("Photos").refresh()
         listed, = fake.in_channel("groceries")
-        assert listed["pinned"] and "Tap **➕ Add**" in shown(listed) and labels(listed) == ["Add"]
+        assert listed["pinned"] and "Tap **➕ Add**" in shown(listed) and labels(listed) == ["Add", "Recipes"]
         assert (await fake.command(BEN, "grocery add", channel=int(listed["channel_id"]), items="milk")).ephemeral
         assert fake.in_channel("groceries")[0] is listed and "milk" in labels(listed)
 
@@ -2873,7 +2875,7 @@ def test_food_is_written_down_in_a_tap_and_told_to_nobody(run):
         panel = asked.messages[-1]
         assert asked.ephemeral and labels(panel) == ["Just me", "Both of us"]
         await fake.click(ANN, panel, "Just me")
-        assert "Nothing written down yet" in words(panel) and "Only you see this" in words(panel) and labels(panel) == ["Something new", "Water"]
+        assert "Nothing written down yet" in words(panel) and "Only you see this" in words(panel) and labels(panel) == ["Something new", "Recipes", "Water"]
         form = await fake.click(ANN, panel, "Something new")
         what, when, groups = (row["component"] for row in form.callback["data"]["components"])
         assert [o["value"] for o in when["options"] if o.get("default")] == ["dinner"] and len(groups["options"]) == 5
@@ -2897,7 +2899,7 @@ def test_food_is_written_down_in_a_tap_and_told_to_nobody(run):
             await fake.click(ANN, panel, "Take back")
         assert "Nothing written down yet" in words(panel) and "Take back a glass" in labels(panel)
         await fake.click(ANN, panel, "Take back")
-        assert labels(panel) == ["Something new", "Water"] and points.balance(bot.conn, ANN) == 0
+        assert labels(panel) == ["Something new", "Recipes", "Water"] and points.balance(bot.conn, ANN) == 0
 
         bad = await fake.submit(ANN, await fake.click(ANN, panel, "Something new"), "   ", ["lunch"], ["grain"])
         form = await fake.click(ANN, bad.messages[-1], "Try again")
@@ -2925,7 +2927,7 @@ def test_macros_are_looked_up_or_typed_and_add_up_in_private(run):
         await fake.click(ANN, card, "Turn on calories and macros")
         await fake.click(ANN, card, "Share my food")
         panel = (await fake.click(ANN, room, "Food")).messages[-1]
-        assert labels(panel) == ["Something new", "Water", "Daily targets"] and "So far" not in words(panel)
+        assert labels(panel) == ["Something new", "Recipes", "Water", "Daily targets"] and "So far" not in words(panel)
 
         look = await fake.click(ANN, panel, "Something new")
         await fake.submit(ANN, look, "bananas", ["breakfast"])
@@ -3086,5 +3088,118 @@ def test_the_workouts_room_turns_over_at_three_and_keeps_to_one_message(run):
             assert (await fake.command(ANN, name, channel=int(room["channel_id"]), **options)).ephemeral, name
         assert "Walk, 20 min" in fake.in_channel("home")[-1]["content"] and (await gym(bot, fake)) is room
         assert survives_a_restart(bot, room)
+
+    run(scenario)
+
+
+# ---- recipes
+CHILI = "1 lb ground turkey\n1 (15 oz) can black beans, drained\n2 onions, chopped\n1 tbsp olive oil\nmagic dust\n2 cups water\nsalt to taste"
+
+
+def test_a_recipe_is_saved_planned_shopped_for_and_eaten(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        conn, cook = bot.conn, bot.get_cog("Groceries")
+        await cook.refresh()
+        listing, = fake.in_channel("groceries")
+        prefs.change(conn, ANN, numbers=True)
+        opened = await fake.click(ANN, listing, "Recipes")
+        panel = opened.messages[-1]
+        assert opened.ephemeral and "Nothing saved yet" in words(panel) and labels(panel) == ["New recipe"]
+        bad = await fake.submit(ANN, await fake.click(ANN, panel, "New recipe"), "Turkey *chili*", "a", CHILI, "")
+        assert "whole number" in bad.text and not meals.recipes(conn)
+        form = await fake.click(ANN, bad.messages[-1], "Try again")
+        assert boxes(form)[:3] == ["Turkey *chili*", "a", CHILI]
+        await fake.submit(ANN, form, "Turkey *chili*", "4", CHILI, "")
+        card = bad.messages[-1]
+        text = words(card)
+        assert "Saved." in text and "Makes 4 servings." in text and "magic dust · ⚪ not counted" in text and "1 ingredient is not counted" in text
+        assert "2 onions, chopped · onion, 220 g, 88 cal" in text and "**One serving** " in text
+
+        await fake.click(BEN, listing, "Add")
+        groceries.add(conn, "Onion x5", BEN, bot.now())
+        await fake.click(ANN, card, "Plan it")
+        meals.plan(conn, bot.today() + timedelta(days=1), "dinner", "Tacos", None, BEN)
+        await fake.click(ANN, card, "Back")
+        await fake.click(ANN, card, "Plan it")
+        assert "Instead of Tacos" in str(card["components"]) and len(values(card)) == 7
+        await fake.click(ANN, card, 3, values=[values(card)[1]])
+        planned = meals.find(conn, bot.today() + timedelta(days=1), "dinner")
+        assert planned["title"] == "Turkey *chili*" and planned["cook"] == BEN and "dinner: Turkey \\*chili\\*" in fake.in_channel("home")[-1]["content"]
+        assert "Need anything for it?" in words(card) and "On the list already: onions" in words(card) and "water" not in str(card["components"])
+        menu = next(i for i in nested(card["components"]) if i["type"] == 3)
+        assert [o["label"] for o in menu["options"]] == ["ground turkey (1 lb)", "black beans (1 can)", "olive oil", "magic dust", "salt"]
+        assert all(o["default"] for o in menu["options"]) and (menu["min_values"], menu["max_values"]) == (0, 5)
+        await fake.click(ANN, card, 3, values=["0", "1"])  # the rest is at home
+        await fake.click(ANN, card, "Add them")
+        assert "Added ground turkey, black beans" in words(card)
+        assert [(i["name"], i["qty"]) for i in groceries.items(conn)] == [("Onion", "5"), ("ground turkey", "1 lb"), ("black beans", "1 can")]
+        assert "black beans (1 can)" in labels(listing)
+
+        await fake.click(ANN, card, "Type its numbers")
+        await fake.submit(ANN, await fake.click(ANN, card, "Type its numbers"), "450", "40", "30", "")
+        assert "**One serving** 450 cal, 40 g protein, 30 g carbs" in words(card) and "Typed by hand" in words(card)
+        form = await fake.click(ANN, card, "I had some")
+        bad = await fake.submit(ANN, form, "0", ["dinner"])
+        assert "should be a number" in bad.text
+        posts = len(fake.in_channel("home"))
+        await fake.submit(ANN, await fake.click(ANN, bad.messages[-1], "Try again"), "1 1/2", ["dinner"])
+        assert "Turkey \\*chili\\*, 1.5 servings · 675 cal, 60 g protein, 45 g carbs" in words(bad.messages[-1])
+        assert len(fake.in_channel("home")) == posts and food.day(conn, BEN, bot.today()) == []
+
+        theirs = (await fake.click(BEN, listing, "Recipes")).messages[-1]  # they share recipes, and only one of them follows numbers
+        await fake.click(BEN, theirs, 3, values=values(theirs)[:1])
+        assert "ground turkey" in words(theirs) and "cal" not in words(theirs) and "Type its numbers" not in labels(theirs)
+        await fake.submit(BEN, await fake.click(BEN, theirs, "Change"), "Chili", "6", CHILI, "")
+        assert meals.recipes(conn)[0]["calories"] is None and "Makes 6 servings" in words(theirs)
+        await fake.click(BEN, theirs, "Remove")
+        await fake.click(BEN, theirs, "Keep it")
+        await fake.click(BEN, theirs, "Remove")
+        await fake.click(BEN, theirs, "Yes")
+        assert not meals.recipes(conn) and "Removed Chili" in words(theirs)
+        gone = await fake.click(ANN, card, "I had some")
+        assert "can't find that recipe" in gone.text
+
+    run(scenario)
+
+
+def test_planning_a_dinner_leads_to_its_recipe(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        meals.add_recipe(bot.conn, "Tacos", "shells\n2 avocados", "", 2)
+        for title, label in (("tacos", "Add its ingredients"), ("Soup", "Recipes")):
+            form = await fake.click(ANN, await redraw(bot, fake), "Plan dinner") if title == "tacos" else None
+            if form is None:
+                bot.conn.execute("DELETE FROM meals")
+                form = await fake.click(ANN, await redraw(bot, fake), "Plan dinner")
+            answer = (await fake.submit(ANN, form, title, "today", "")).messages[-1]
+            assert labels(answer) == [label] and label not in labels(fake.in_channel("home")[-1])
+            assert (await fake.click(ANN, answer, label)).ephemeral and survives_a_restart(bot, answer)
+        panel = (await fake.click(ANN, await gym(bot, fake), "Food")).messages[-1]
+        await fake.click(ANN, panel, "Just me")
+        await fake.click(ANN, panel, "Recipes")
+        assert "## 📖 Recipes" in words(panel)
+
+    run(scenario)
+
+
+def test_recipes_at_their_fullest(run):
+    async def scenario(bot, fake):
+        await household(fake)
+        prefs.change(bot.conn, ANN, numbers=True)
+        for n in range(110):
+            recipe = meals.add_recipe(bot.conn, f"{n:03}" + "*" * 77, "\n".join(f"{i + 1} cups {'_' * 60}{i}, chopped" for i in range(25)), "https://" + "x" * 290, 50)
+        await bot.get_cog("Groceries").refresh()
+        panel = (await fake.click(ANN, fake.in_channel("groceries")[0], "Recipes")).messages[-1]
+        await fake.click(ANN, panel, 3, values=[str(recipe)])
+        await fake.click(ANN, panel, "I had some")
+        form = await fake.click(ANN, panel, "Change")
+        await fake.submit(ANN, form, *(box or "" for box in boxes(form)))
+        await fake.click(ANN, panel, "Add to groceries")
+        await fake.click(ANN, panel, "Add them")
+        assert len(groceries.items(bot.conn)) == 25
+        bot.conn.execute("UPDATE recipes SET ingredients=? WHERE id=?", (json.dumps([f"thing {i}" for i in range(40)]), recipe))  # from before there was a most
+        await fake.click(ANN, panel, "Add to groceries")
+        assert "Only the first 25" in words(panel)
 
     run(scenario)

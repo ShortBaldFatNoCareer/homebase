@@ -11,7 +11,7 @@ from .quick import Field, Form, QuickModal, RetryView
 esc = discord.utils.escape_markdown
 
 
-def _changed(bot, user_id: int) -> None:
+def changed(bot, user_id: int) -> None:
     """The room shows food only for someone who shares it."""
     if prefs.get(bot.conn, user_id).share_food:
         bot.refresh_dashboard()
@@ -74,13 +74,18 @@ class FoodPanel(ui.GatedView):
     async def again(self, interaction: discord.Interaction, select: discord.ui.Select) -> None:
         bot, user_id = interaction.client, interaction.user.id
         food.repeat(bot.conn, user_id, int(select.values[0]), bot.now())
-        _changed(bot, user_id)
+        changed(bot, user_id)
         await interaction.response.edit_message(**panel(bot, user_id))
 
     @discord.ui.button(label="Something new", emoji="➕", style=discord.ButtonStyle.primary)
     async def new(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
         bot = interaction.client
         await interaction.response.send_modal(LookUp(bot) if prefs.get(bot.conn, interaction.user.id).numbers else FoodModal(bot, interaction.user.id))
+
+    @discord.ui.button(label="Recipes", emoji="📖")
+    async def recipes(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
+        from .recipes import recipes_panel
+        await interaction.response.edit_message(**recipes_panel(interaction.client))
 
     @discord.ui.button(label="Water", emoji="💧")
     async def water(self, interaction: discord.Interaction, button: discord.ui.Button) -> None:
@@ -93,7 +98,7 @@ class FoodPanel(ui.GatedView):
             return
         bot, user_id = interaction.client, interaction.user.id
         food.take_back(bot.conn, user_id, self.undo["id"], bot.today())
-        _changed(bot, user_id)
+        changed(bot, user_id)
         await interaction.response.edit_message(**panel(bot, user_id))
 
     @discord.ui.button(label="Daily targets", emoji="🎯")
@@ -104,7 +109,7 @@ class FoodPanel(ui.GatedView):
     async def _drink(self, interaction: discord.Interaction, count: int) -> None:
         bot, user_id = interaction.client, interaction.user.id
         food.drink(bot.conn, user_id, count, bot.today())
-        _changed(bot, user_id)
+        changed(bot, user_id)
         await interaction.response.edit_message(**panel(bot, user_id, water_last=True))
 
 
@@ -114,7 +119,7 @@ class FoodModal(ui.GatedModal, title="Something new"):
     def __init__(self, bot, user_id: int, typed: tuple = ()):
         super().__init__()
         what, slot, groups = typed or ("", food.slot_for(bot.now()), ())
-        self.what, self.slot = _what(what), _when(slot)
+        self.what, self.slot = _what(what), when_menu(slot)
         self.groups = discord.ui.CheckboxGroup(required=False, min_values=0, max_values=len(food.GROUPS), options=[
             discord.CheckboxGroupOption(label=label, value=code, default=code in groups) for code, label in food.GROUPS.items()])
         self.add_item(Label(text="What did you have?", component=self.what))
@@ -135,7 +140,7 @@ def _what(typed: str) -> discord.ui.TextInput:
     return discord.ui.TextInput(placeholder="Oatmeal with berries", max_length=food.MOST_WHAT, default=typed)
 
 
-def _when(slot: str | None) -> discord.ui.Select:
+def when_menu(slot: str | None) -> discord.ui.Select:
     return discord.ui.Select(required=False, options=[
         discord.SelectOption(label=name.capitalize(), value=name, default=name == slot) for name in food.SLOTS])
 
@@ -143,7 +148,7 @@ def _when(slot: str | None) -> discord.ui.Select:
 async def _add(interaction: discord.Interaction, what: str, slot: str | None, groups=(), **macros: int | None) -> None:
     bot, user_id = interaction.client, interaction.user.id
     food.add(bot.conn, user_id, what, bot.now(), slot=slot, groups=groups, **macros)
-    _changed(bot, user_id)
+    changed(bot, user_id)
     await interaction.response.edit_message(**panel(bot, user_id))
 
 
@@ -156,33 +161,37 @@ def _number(text: str, macro: str) -> int | None:
         raise UserError(f"{macro.capitalize()} should be a number, like 20, or empty.") from None
 
 
-def _fields(example: tuple[str, ...]) -> tuple[Field, ...]:
+def typed_macros(typed: tuple[str, ...]) -> dict[str, int | None]:
+    return {macro: _number(text, macro) for macro, text in zip(food.MOST, typed)}
+
+
+def macro_fields(example: tuple[str, ...]) -> tuple[Field, ...]:
     return tuple(Field("Calories" if macro == "calories" else f"{macro.capitalize()}, in grams", shown, max_length=7)
                  for macro, shown in zip(food.MOST, example))
 
 
 async def _save_targets(interaction: discord.Interaction, *typed: str) -> None:
     bot, user_id = interaction.client, interaction.user.id
-    food.set_targets(bot.conn, user_id, **{macro: _number(text, macro) for macro, text in zip(food.MOST, typed)})
+    food.set_targets(bot.conn, user_id, **typed_macros(typed))
     await interaction.response.edit_message(**panel(bot, user_id))
 
 
-TARGETS = Form("Daily targets", _fields(("Leave it empty for no target",) * len(food.MOST)), _save_targets)
+TARGETS = Form("Daily targets", macro_fields(("Leave it empty for no target",) * len(food.MOST)), _save_targets)
 
 
 def by_hand(what: str, slot: str | None) -> QuickModal:
     """For a package with a label. It's on the list of usual things from then on."""
     async def save(interaction: discord.Interaction, what: str, *typed: str) -> None:
-        await _add(interaction, what, slot, **{macro: _number(text, macro) for macro, text in zip(food.MOST, typed)})
+        await _add(interaction, what, slot, **typed_macros(typed))
 
-    form = Form("Type the numbers", (Field("What did you have?", "Granola bar", True, food.MOST_WHAT), *_fields(("190", "4", "29", "7.5"))), save)
+    form = Form("Type the numbers", (Field("What did you have?", "Granola bar", True, food.MOST_WHAT), *macro_fields(("190", "4", "29", "7.5"))), save)
     return QuickModal(form, (what, *[""] * len(food.MOST)))
 
 
 class LookUp(ui.GatedModal, title="Something new"):
     def __init__(self, bot):
         super().__init__()
-        self.what, self.slot = _what(""), _when(food.slot_for(bot.now()))
+        self.what, self.slot = _what(""), when_menu(food.slot_for(bot.now()))
         self.add_item(Label(text="What did you have?", description="One food at a time. I'll look up what's in it.", component=self.what))
         self.add_item(Label(text="When?", component=self.slot))
 

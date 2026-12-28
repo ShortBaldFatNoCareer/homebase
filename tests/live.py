@@ -24,7 +24,7 @@ from homebase.cogs import household
 from homebase.cogs.google import IN_STEP
 from homebase.cogs.quick import TOPICS
 from homebase.config import Config
-from homebase.core import achievements, db, dreams, points, wilson
+from homebase.core import achievements, db, dreams, points, prefs, wilson
 from homebase.core.errors import UserError
 
 from . import test_flows
@@ -397,7 +397,7 @@ async def groceries(bot, live):
 
 @step
 async def meals(bot, live):
-    await live.submit(ANN, await live.command(ANN, "meal recipe_add"), "Soup test", "stock, beans", "")
+    await live.submit(ANN, await live.command(ANN, "meal recipe_add"), "Soup test", "4", "stock, beans", "")
     recipe = await pick(live, "meal plan", "recipe", "Soup test")
     await live.command(ANN, "meal plan", day="tomorrow", recipe=recipe, cook=BEN)
     for name in ("meal week", "meal shop", "meal recipe_list"):
@@ -486,6 +486,31 @@ async def workouts_and_food(bot, live):
     await live.click(ANN, mine, "Remove")
     await live.click(ANN, mine, "Yes")
     await bot.get_cog("Workouts").refresh()
+
+
+@step
+async def recipes(bot, live):
+    prefs.change(bot.conn, ANN, numbers=True)
+    await bot.get_cog("Groceries").refresh()
+    listing = live.in_channel("groceries")[-1]
+    panel = (await live.click(ANN, listing, "Recipes")).messages[-1]
+    text = "1 lb ground turkey\n1 can black beans\n2 onions, chopped\nmagic dust\nsalt to taste"
+    await live.submit(ANN, await live.click(ANN, panel, "New recipe"), "Chili test", "4", text, "")
+    assert "One serving" in str(panel["embeds"]) and "not counted" in str(panel["embeds"])
+    await live.submit(ANN, await live.click(ANN, panel, "Change"), "Chili test", "6", text, "")
+    await live.submit(ANN, await live.click(ANN, panel, "Type its numbers"), "450", "40", "30", "12")
+    await live.click(ANN, panel, "Plan it")
+    await live.click(ANN, panel, 3, values=values(panel)[1:2])
+    assert "Chili test" in live.in_channel("home")[-1]["content"]
+    await live.click(ANN, panel, 3, values=["0", "1"])
+    await live.click(ANN, panel, "Add them")
+    await live.submit(ANN, await live.click(ANN, panel, "I had some"), "1 1/2", ["dinner"])
+    assert "675 cal" in panel["content"]
+    await live.click(ANN, panel, "Recipes")
+    await live.click(ANN, panel, 3, values=values(panel)[:1])
+    await live.click(ANN, panel, "Remove")
+    await live.click(ANN, panel, "Yes")
+    bot.conn.execute("DELETE FROM meals")
 
 
 @step

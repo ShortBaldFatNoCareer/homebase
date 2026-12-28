@@ -22,6 +22,7 @@ GUIDE = (
     "📅 see or add plans: {calendar}\n"
     "🎁 spend my points: {rewards}\n"
     "🛒 add milk to the list: {groceries}\n"
+    "📖 save a recipe, plan it and shop for it: **📖 Recipes** in {groceries}\n"
     "📸 keep a picture: {photos}\n"
     "💬 just talk: {home}. Wilson posts there too, so you both see what got done",
 

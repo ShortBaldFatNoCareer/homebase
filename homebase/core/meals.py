@@ -3,11 +3,12 @@ import json
 import random
 from datetime import date, datetime, timedelta
 
-from . import chores, clock, db, groceries, points
+from . import chores, clock, db, food, groceries, ingredients, lookup, points
 from .errors import UserError
 
 SLOTS = ("breakfast", "lunch", "dinner")
 DINNER_POINTS = 20
+MOST_INGREDIENTS = 25  # what fits on one menu
 
 
 def get(conn, meal_id: int):
@@ -93,17 +94,66 @@ def uncook(conn, meal_id: int, now: datetime, rev: int | None = None) -> str:
     return row["title"]
 
 
-def add_recipe(conn, name: str, ingredients: str, link: str = "") -> int:
-    name, link = name.strip(), link.strip()
+def _recipe(name: str, text: str, link: str, servings: int | None) -> tuple:
+    name, link, lines = " ".join(name.split()), link.strip(), ingredients.split(text)
     if not name:
         raise UserError("A recipe needs a name.")
     if link and not link.startswith(("http://", "https://")):
         raise UserError("The link should start with http:// or https://.")
+    if servings is not None and not 1 <= servings <= 50:
+        raise UserError("A recipe makes 1 to 50 servings.")
+    if len(lines) > MOST_INGREDIENTS or any(len(line) > 100 for line in lines):
+        raise UserError(f"I can keep up to {MOST_INGREDIENTS} ingredients, each up to 100 characters long.")
+    return name, json.dumps(lines), link, servings
+
+
+def add_recipe(conn, name: str, text: str, link: str = "", servings: int | None = None) -> int:
+    row = _recipe(name, text, link, servings)
     with db.tx(conn):
-        if conn.execute("SELECT 1 FROM recipes WHERE name=?", (name,)).fetchone():
+        if conn.execute("SELECT 1 FROM recipes WHERE name=?", row[:1]).fetchone():
             raise UserError("There's already a recipe with that name.")
-        return conn.execute("INSERT INTO recipes(name,ingredients,link) VALUES(?,?,?)",
-                            (name, json.dumps(groceries.split(ingredients)), link)).lastrowid
+        last = max(int(db.get_setting(conn, "last_recipe", "0")), conn.execute("SELECT COALESCE(MAX(id), 0) FROM recipes").fetchone()[0])
+        return conn.execute("INSERT INTO recipes(name,ingredients,link,servings,id) VALUES(?,?,?,?,?)", (*row, last + 1)).lastrowid
+
+
+def change_recipe(conn, recipe_id: int, name: str, text: str, link: str, servings: int | None) -> None:
+    """Macros that were typed by hand belong to the ingredients and servings from before, so they go when those change."""
+    row = _recipe(name, text, link, servings)
+    with db.tx(conn):
+        old = get_recipe(conn, recipe_id)
+        if conn.execute("SELECT 1 FROM recipes WHERE name=? AND id<>?", (row[0], recipe_id)).fetchone():
+            raise UserError("There's already a recipe with that name.")
+        conn.execute("UPDATE recipes SET name=?, ingredients=?, link=?, servings=? WHERE id=?", (*row, recipe_id))
+        if (old["ingredients"], old["servings"]) != (row[1], row[3]):
+            conn.execute("UPDATE recipes SET calories=NULL, protein=NULL, carbs=NULL, fat=NULL WHERE id=?", (recipe_id,))
+
+
+def set_recipe_macros(conn, recipe_id: int, **macros: int | None) -> None:
+    """For one serving, by hand. All of them empty goes back to what the ingredients say."""
+    food.check(macros)
+    get_recipe(conn, recipe_id)
+    conn.execute("UPDATE recipes SET calories=?, protein=?, carbs=?, fat=? WHERE id=?", (*map(macros.get, food.MOST), recipe_id))
+
+
+def serving(row) -> tuple[dict[str, int | None], list[ingredients.Weighed] | None]:
+    """The macros of one serving, and how each ingredient was read. The second is None when they were typed by hand."""
+    typed = {macro: row[macro] for macro in food.MOST}
+    if any(value is not None for value in typed.values()):
+        return typed, None
+    weighed = [ingredients.weigh(line) for line in json.loads(row["ingredients"])]
+    return ingredients.per_serving(weighed, row["servings"]) if row["servings"] else dict.fromkeys(food.MOST), weighed
+
+
+def eat(conn, user_id: int, recipe_id: int, servings, now: datetime, *, slot: str | None = None) -> None:
+    """Write down that someone had some of a recipe."""
+    if not 0 < servings <= 20:
+        raise UserError("Tell me how many servings you had, up to 20.")
+    row = get_recipe(conn, recipe_id)
+    amount = f"{float(servings):.4g} serving{'' if servings == 1 else 's'}"
+    macros = {macro: None if value is None else round(value * float(servings)) for macro, value in serving(row)[0].items()}
+    if any(value is not None and value > food.MOST[macro] for macro, value in macros.items()):
+        raise UserError("That comes to more than one person can eat. Check how many servings the recipe makes.")
+    food.add(conn, user_id, f"{row['name'][:food.MOST_WHAT - len(amount) - 2]}, {amount}", now, slot=slot, **macros)
 
 
 def get_recipe(conn, recipe_id: int):
@@ -129,7 +179,42 @@ def remove_recipe(conn, recipe_id: int) -> str:
     with db.tx(conn):
         name = get_recipe(conn, recipe_id)["name"]
         conn.execute("DELETE FROM recipes WHERE id=?", (recipe_id,))
+        if recipe_id > int(db.get_setting(conn, "last_recipe", "0")):  # its number is never given out again, so an old button can't find another recipe
+            db.set_setting(conn, "last_recipe", recipe_id)
     return name
+
+
+def _waiting(conn) -> set[tuple[str, ...]]:
+    return {lookup.words(item["name"]) for item in groceries.items(conn) if not item["checked"]}
+
+
+def to_buy(conn, recipe_id: int) -> list[tuple[str, str, bool]]:
+    """(name, how many, already on the grocery list) of what a recipe needs. Nobody buys water, and the same thing twice is one thing."""
+    waiting, out, bought = _waiting(conn), {}, {**ingredients.MASS, **ingredients.PACKS, None: ""}
+    for line in json.loads(get_recipe(conn, recipe_id)["ingredients"]):
+        need = ingredients.read(line)
+        key = lookup.words(need.name) or (need.name,)
+        if key == ("water",):
+            continue
+        count = need.count if need.unit in bought else None
+        if key in out:
+            name, unit, before = out[key]
+            out[key] = name, unit, before + count if before and count and unit == need.unit else None
+        else:
+            out[key] = need.name[:80], need.unit, count
+    needs = []
+    for key, (name, unit, count) in out.items():
+        plural = "" if unit not in ingredients.PACKS or count == 1 else "es" if unit.endswith(("x", "ch")) else "s"
+        many = f"{count:g} {unit or ''}{plural}".strip() if count else ""
+        needs.append((name, many if len(many) <= 10 else "", key in waiting))
+    return needs
+
+
+def buy(conn, recipe_id: int, names: list[str], user_id: int, now: datetime) -> list[str]:
+    """Put some of a recipe's ingredients on the grocery list. What is waiting there already stays as it is. Returns the names newly on it."""
+    with db.tx(conn):
+        wanted = [(name, many) for name, many, waiting in to_buy(conn, recipe_id) if name in names and not waiting]
+        return groceries.add_items(conn, wanted, user_id, now)["added"]
 
 
 def add_ingredients(conn, meal_id: int, user_id: int, now: datetime) -> list[str]:
@@ -137,10 +222,7 @@ def add_ingredients(conn, meal_id: int, user_id: int, now: datetime) -> list[str
     row = get(conn, meal_id)
     if row["recipe_id"] is None:
         raise UserError("That meal has no recipe attached.")
-    ingredients = json.loads(get_recipe(conn, row["recipe_id"])["ingredients"])
-    if not ingredients:
-        return []
-    return groceries.add(conn, "\n".join(ingredients), user_id, now)["added"]
+    return buy(conn, row["recipe_id"], [name for name, _, _ in to_buy(conn, row["recipe_id"])], user_id, now)
 
 
 def shop(conn, user_id: int, now: datetime) -> list[str]:
