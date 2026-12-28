@@ -117,7 +117,7 @@ def test_list_view_pages_and_custom_ids_round_trip(conn, now):
         db.set_setting(conn, grocery_cog.PAGE_KEY, 0)
         first = grocery_cog.list_view(conn)
         first, last = ([i for i in view.walk_children() if isinstance(i, ui.GatedButton)] for view in (first, last))
-        assert len(first) == 24 and len(last) == 5 + 4
+        assert len(first) == 25 and len(last) == 5 + 5
         buttons = [*first, grocery_cog.OpenListButton()]
         ids = [b.item.custom_id for b in buttons]
         assert len(set(ids)) == len(ids)

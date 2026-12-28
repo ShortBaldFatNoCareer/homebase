@@ -94,10 +94,11 @@ async def save_dinner(interaction, title: str, day: str, cook: str) -> None:
     when = ui.parse_day(day or "today", bot.today())
     cook_id = ui.person(bot, cook, interaction.user.id)
     # naming a saved recipe attaches it, so its ingredients can go on the list
+    from .recipes import RecipesButton, ShopForButton
     recipe = next((r["id"] for r in meals.recipes(bot.conn) if r["name"].casefold() == title.casefold()), None)
     text = plan_meal(bot, when, "dinner", title, recipe, cook_id, db.member_name(bot.conn, cook_id) if cook_id else "")
     await _thinking(interaction)
-    await tell(interaction, text)
+    await tell(interaction, text, mine=ui.persistent(ShopForButton(recipe) if recipe else RecipesButton()))
 
 
 async def save_groceries(interaction, items: str) -> None:
@@ -333,12 +334,13 @@ TOPICS = {
               "• Tap **🍽️ Plan dinner** in {dashboard}, then **🍳 Cooked** when it's made. That earns points.\n"
               "• Stuck? **☰ More** > Wilson picks dinner, from your saved recipes.\n"
               "• Add shopping with **➕ Add** > Groceries, then tap items in {groceries} as you buy them.\n"
-              "• Save recipes with `/meal recipe_add`. `/meal shop` puts their ingredients on the list."),
+              "• Save what you often make with **📖 Recipes** in {groceries}. From there you can plan one, put what it needs on the list "
+              "and write down that you had some. `/meal shop` adds everything for the week."),
     "workouts": ("💪", "Workouts & food",
                  "• Pick a workout plan with **📝 My plan** in {fitness}, or write your own.\n"
                  "• Tap **💪 Workout** there or in {dashboard}. It shows what's next in your plan, and **✅ Did it** logs it. 10 minutes or more earns points.\n"
                  "• Done something else? **🏃 Something else** is on the same card.\n"
-                 "• Tap **🍎 Food** to write down what you had. It earns nothing and nobody keeps score.\n"
+                 "• Tap **🍎 Food** to write down what you had, or some of a recipe. It earns nothing and nobody keeps score.\n"
                  "• **📈 Progress** has your graphs and your weight. Only you see them.\n"
                  "• **👀 What I share** decides what your partner sees. Weights you lift, calories and macros are never shown. It also turns macros on.\n"
                  "• Pick your weekly goal with `/fit target`."),

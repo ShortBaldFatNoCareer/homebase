@@ -105,3 +105,8 @@ Backups: daily `sqlite3` online backup kept for 14 days.
       A day adds up only what has a number and says so when something hasn't. A daily target is set by its owner or not at all, calories never below 1,200, and passing one looks like reaching it.
     - Progress on a plan counts days done from it this week, next to the days it has. It pays nothing extra, and a personal best is a private cheer, so nobody trains for points.
     - The plans to start from are gentle and general, and a new plan always comes with a line that says they aren't medical advice.
+28. **Recipes** belong to both people, and who ate what stays in each person's own food log. An ingredient is kept as it was typed and read when needed (`core/ingredients.py`).
+    - What one serving holds is worked out from raw ingredients, or typed by hand. An ingredient that can't be read or weighed is left out and said, never guessed.
+      Typed numbers go when the ingredients or servings change. Only someone who follows macros sees any of it, with how each line was read.
+    - Shopping for a recipe ticks everything, and people untick what is at home. There is no pantry to keep up. What waits on the list already stays as it is.
+    - Planning a dinner answers with a button to its ingredients.

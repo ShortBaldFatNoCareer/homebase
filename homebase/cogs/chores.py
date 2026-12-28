@@ -54,13 +54,13 @@ async def celebrate(bot, user_ids) -> None:
 
 
 async def tell(interaction: discord.Interaction, text: str, view: discord.ui.View | None = None,
-               picture: str | None = None) -> None:
-    """After an ephemeral defer: post to #home, or answer here if that isn't possible yet."""
+               picture: str | None = None, mine: discord.ui.View | None = None) -> None:
+    """After an ephemeral defer: post to #home, or answer here if that isn't possible yet. `mine` is only on the private answer."""
     def extra() -> dict:
         return {**({"view": view} if view else {}), **({"file": ui.art(picture)} if picture else {})}
 
     if await interaction.client.post("home", text, **extra()):
-        await interaction.followup.send(f"{text}\n-# You both see this in {interaction.client.where('home')}.", ephemeral=True)
+        await interaction.followup.send(f"{text}\n-# You both see this in {interaction.client.where('home')}.", ephemeral=True, **({"view": mine} if mine else {}))
     else:
         await interaction.followup.send(text, ephemeral=True, **extra())
 

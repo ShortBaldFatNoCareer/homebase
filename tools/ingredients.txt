@@ -1,0 +1,218 @@
+# What recipes are made of, as it's bought. A number in the USDA's SR Legacy | names, the first is shown | grams of one, and of other things it comes in
+# Cups and spoons come from the USDA. tools/build_foods.py turns this into homebase/assets/ingredients.tsv.
+20581 | flour, all-purpose flour, ap flour, plain flour, white flour
+20080 | whole wheat flour, wholemeal flour
+20083 | bread flour
+20027 | cornstarch, corn starch
+20022 | cornmeal, polenta
+19335 | sugar, white sugar, granulated sugar, caster sugar
+19334 | brown sugar, light brown sugar, dark brown sugar
+19336 | powdered sugar, icing sugar, confectioners sugar
+19296 | honey
+19353 | maple syrup
+19304 | molasses
+19297 | jam, jelly, preserves
+20044 | rice, white rice, long grain rice, jasmine rice, basmati rice, basmati
+20036 | brown rice
+20120 | pasta, spaghetti, penne, macaroni, noodles, linguine, fettuccine, rotini, elbow macaroni, shells, lasagna noodles, farfalle | cup=100, package=454, box=454, lb=454
+20109 | egg noodles
+20133 | rice noodles | package=227
+20028 | couscous
+20035 | quinoa
+20012 | bulgur
+20005 | barley, pearl barley
+8402 | oats, rolled oats, quick oats, old fashioned oats, oatmeal
+18079 | breadcrumbs, bread crumbs, panko, panko breadcrumbs
+18069 | bread, white bread | slice=25
+18075 | whole wheat bread, wheat bread | slice=32
+18350 | hamburger bun, burger bun, hot dog bun, bun | each=44
+18363 | corn tortilla | each=24
+18364 | tortilla, flour tortilla | each=49
+18337 | puff pastry | sheet=245
+18334 | pie crust | each=173
+5062 | chicken breast, chicken | each=200, breast=200, piece=200, fillet=200, cup=140
+5006 | whole chicken | each=1000
+5096 | chicken thigh | each=149, thigh=149, piece=149
+5332 | ground chicken, chicken mince | package=454
+5665 | ground turkey, turkey mince | package=454
+5710 | turkey breast, turkey | package=454
+23572 | ground beef, beef mince, minced beef, hamburger meat | patty=113, package=454
+23562 | lean ground beef, 90 lean ground beef, extra lean ground beef | package=454
+23095 | beef stew meat, stew beef, stewing beef, beef chuck, chuck roast, beef | package=454
+13931 | steak, sirloin, sirloin steak | each=227
+13068 | flank steak | each=454
+17224 | ground lamb, lamb mince | package=454
+10062 | pork chop, pork, pork loin | each=185, chop=185
+10219 | ground pork, pork mince | package=454
+10123 | bacon | each=28, slice=28, strip=28
+7029 | ham | slice=28, cup=140
+7036 | italian sausage, sausage | each=101, link=101
+7019 | chorizo | each=60, link=60
+15236 | salmon, salmon fillet | each=170, fillet=170
+15015 | cod, cod fillet | each=170, fillet=170
+15261 | tilapia, tilapia fillet | each=116, fillet=116
+15149 | shrimp, prawn | each=7, cup=145
+15121 | tuna, canned tuna | can=113
+16426 | tofu, firm tofu, extra firm tofu | block=350, package=350
+1123 | egg | each=50
+1124 | egg white | each=33
+1125 | egg yolk | each=17
+1077 | milk, whole milk
+1079 | 2% milk, reduced fat milk
+1085 | skim milk, nonfat milk
+1088 | buttermilk
+1095 | sweetened condensed milk, condensed milk | can=397
+1153 | evaporated milk | can=354
+1053 | heavy cream, whipping cream, heavy whipping cream, cream, double cream
+1056 | sour cream
+1256 | greek yogurt, plain greek yogurt | cup=245, tbsp=15
+1116 | yogurt, plain yogurt
+1001 | butter | stick=113
+4610 | margarine | stick=113
+4615 | shortening
+4053 | olive oil, oil
+4582 | canola oil
+4669 | vegetable oil, neutral oil, cooking oil
+4058 | sesame oil
+4047 | coconut oil
+1009 | cheddar, cheddar cheese, cheese | slice=28
+1026 | mozzarella, mozzarella cheese | slice=28, ball=125
+1032 | parmesan, parmesan cheese
+1019 | feta, feta cheese
+1017 | cream cheese | package=227, block=227
+1036 | ricotta, ricotta cheese
+1015 | cottage cheese
+1040 | swiss cheese | slice=28
+1025 | monterey jack, monterey jack cheese, jack cheese | slice=28
+1159 | goat cheese | cup=120, tbsp=14
+11282 | onion, yellow onion, red onion, white onion | each=110
+11291 | green onion, spring onion, scallion | each=15, stalk=15, bunch=100
+11677 | shallot | each=30
+11246 | leek | each=89
+11215 | garlic, garlic clove | each=3, clove=3, head=40
+11216 | ginger, ginger root
+11124 | carrot | each=61
+11143 | celery, celery stalk | each=40, stalk=40, rib=40
+11821 | bell pepper, red bell pepper, red pepper, yellow bell pepper, orange bell pepper | each=164
+11333 | green bell pepper, green pepper | each=164
+11979 | jalapeno, jalapeno pepper | each=14
+11529 | tomato, roma tomato | each=123
+11693 | crushed tomatoes | can=411
+11531 | diced tomatoes, chopped tomatoes, canned tomatoes, whole tomatoes, peeled tomatoes | can=411
+11546 | tomato paste, tomato puree | can=170
+11549 | tomato sauce, passata, marinara sauce, marinara, pasta sauce | can=425, jar=680
+11352 | potato, russet potato, yukon gold potato, red potato, baby potato | each=213
+11507 | sweet potato, yam | each=130
+11090 | broccoli, broccoli floret | head=350, bunch=608, crown=225
+11135 | cauliflower | head=588, each=588
+11457 | spinach, baby spinach | bunch=340, bag=170, package=284
+11233 | kale | bunch=200
+11109 | cabbage, green cabbage | head=908, each=908
+11112 | red cabbage | head=839, each=839
+11477 | zucchini, courgette | each=196
+11485 | butternut squash
+11260 | mushroom, white mushroom, button mushroom, cremini mushroom | each=18, package=227
+11209 | eggplant, aubergine | each=548
+11205 | cucumber | each=301
+11251 | lettuce, romaine, romaine lettuce | head=626, leaf=15
+11011 | asparagus | bunch=400, spear=16
+11098 | brussels sprout | each=19
+11080 | beet | each=82
+11429 | radish | each=5
+11052 | green bean
+11167 | corn, corn on the cob | each=102, ear=102, cob=102, can=255
+11312 | peas, green peas
+11583 | mixed vegetables | cup=140, package=284
+11424 | pumpkin, pumpkin puree | can=425
+11211 | edamame
+16014 | dried black bean, dry black bean | cup=194
+16027 | dried kidney bean, dry kidney bean | cup=184
+16042 | dried pinto bean, dry pinto bean | cup=193
+16056 | dried chickpea, dry chickpea | cup=200
+16024 | dried white bean, dry white bean, dried great northern bean, dry great northern bean | cup=183
+16037 | dried navy bean, dry navy bean | cup=208
+16018 | black bean | can=425
+16034 | kidney bean, red kidney bean | can=436
+16058 | chickpea, garbanzo bean, garbanzo | can=448
+16044 | pinto bean | can=442
+16026 | white bean, cannellini bean, great northern bean, navy bean | can=425
+16069 | lentil, green lentil, brown lentil
+16144 | red lentil
+16085 | split peas
+6194 | chicken broth, chicken stock, broth, stock | can=411, carton=946
+6700 | vegetable broth, vegetable stock | can=390, carton=926
+6008 | beef broth, beef stock | can=411, carton=960
+6043 | cream of mushroom soup, cream of mushroom | can=298
+6016 | cream of chicken soup, cream of chicken | can=305
+14411 | water | cup=237
+14096 | red wine | cup=235
+14106 | white wine | cup=235
+14003 | beer | can=356, bottle=356, cup=238
+16123 | soy sauce
+6179 | fish sauce
+6971 | worcestershire sauce, worcestershire
+6168 | hot sauce, sriracha, tabasco
+6150 | bbq sauce, barbecue sauce
+6112 | teriyaki sauce
+6175 | hoisin sauce, hoisin
+6164 | salsa | jar=454
+6626 | pesto
+2053 | vinegar, white vinegar, rice vinegar
+2048 | apple cider vinegar, cider vinegar
+2068 | red wine vinegar, white wine vinegar
+2069 | balsamic vinegar
+2046 | mustard, dijon mustard, dijon, yellow mustard
+4025 | mayonnaise, mayo
+11935 | ketchup, catsup
+2055 | horseradish
+9152 | lemon juice
+9160 | lime juice
+9003 | apple | each=182
+9040 | banana | each=118
+9037 | avocado | each=150
+9203 | orange | each=151
+9316 | strawberry | each=12
+9050 | blueberry
+9266 | pineapple | can=567
+9176 | mango | each=336
+9298 | raisin
+9079 | dried cranberry
+9193 | olive, black olive | each=4
+11937 | pickle, dill pickle | each=65
+2054 | caper
+12061 | almond, almonds
+12155 | walnut
+12142 | pecan
+12087 | cashew | cup=130
+16098 | peanut butter
+16087 | peanut
+12118 | coconut milk | can=400
+12166 | tahini
+16158 | hummus
+12006 | chia seed | tbsp=12
+12023 | sesame seed
+12220 | flaxseed, flax seed
+19165 | cocoa powder, cocoa, unsweetened cocoa powder
+19080 | chocolate chip, semisweet chocolate chip, chocolate, dark chocolate
+19116 | marshmallow | each=7
+18369 | baking powder
+18372 | baking soda
+18375 | yeast, active dry yeast, instant yeast | packet=7, each=7
+19177 | gelatin | packet=7, envelope=7
+2050 | vanilla extract, vanilla
+2047 | salt, kosher salt, sea salt
+2030 | pepper, black pepper
+2014 | cumin, ground cumin
+2009 | chili powder
+2028 | paprika, smoked paprika
+2010 | cinnamon, ground cinnamon
+2027 | oregano, dried oregano
+2020 | garlic powder
+2026 | onion powder
+2031 | cayenne, cayenne pepper, crushed red pepper, red pepper flake, chili flake
+2015 | curry powder
+2042 | thyme, dried thyme
+2003 | dried basil
+2044 | basil, fresh basil, basil leaves | bunch=30, leaf=0.5
+11165 | cilantro, coriander | bunch=80
+11297 | parsley, fresh parsley | bunch=60

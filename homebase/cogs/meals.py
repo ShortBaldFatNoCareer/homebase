@@ -85,17 +85,6 @@ class UncookButton(ui.GatedButton, template=r"hb:meal:undo:(?P<id>\d+):(?P<rev>\
         await feed.undone(interaction, f"meal:{self.meal_id}", f"↩️ {who} undid cooking {esc(title)}.")
 
 
-class RecipeModal(ui.GatedModal, title="New recipe"):
-    name = discord.ui.TextInput(label="Name", max_length=80)
-    ingredients = discord.ui.TextInput(label="Ingredients (commas or new lines)", style=discord.TextStyle.paragraph,
-                                       required=False, max_length=1500)
-    link = discord.ui.TextInput(label="Link", required=False, max_length=300)
-
-    async def on_submit(self, interaction: discord.Interaction) -> None:
-        meals.add_recipe(interaction.client.conn, self.name.value, self.ingredients.value, self.link.value)
-        await interaction.response.send_message(f"📖 Saved the recipe for {esc(self.name.value.strip())}.")
-
-
 class Surprise(ui.GatedView):
     def __init__(self, bot, recipes: list):
         super().__init__()
@@ -127,7 +116,7 @@ class Surprise(ui.GatedView):
 async def surprise(interaction: discord.Interaction, *, private: bool = False) -> None:
     recipes = meals.suggestions(interaction.client.conn)
     if not recipes:
-        await say(interaction, "Wilson has no recipes to pick from yet. Save one with /meal recipe_add.")
+        await say(interaction, "Wilson has no recipes to pick from yet. Save one with **📖 Recipes** in the groceries room.")
         return
     view = Surprise(interaction.client, recipes)
     await say(interaction, view.text(), view=view, ephemeral=private)
@@ -197,7 +186,9 @@ class Meals(commands.Cog):
 
     @meal.command(name="recipe_add", description="Save a recipe")
     async def recipe_add(self, interaction: discord.Interaction):
-        await interaction.response.send_modal(RecipeModal())
+        from .quick import QuickModal
+        from .recipes import NEW_RECIPE
+        await interaction.response.send_modal(QuickModal(NEW_RECIPE))
 
     @meal.command(name="recipe_list", description="Our saved recipes")
     async def recipe_list(self, interaction: discord.Interaction):
@@ -207,7 +198,7 @@ class Meals(commands.Cog):
             link = f" <{r['link']}>" if r["link"] else ""
             rows.append(f"• {esc(r['name'])} ({count} ingredient{'' if count == 1 else 's'}){link}")
         await say(interaction, ephemeral=False,
-                  embed=ui.embed("📖 Recipes", ui.lines(rows, 4096, "No recipes yet. Try /meal recipe_add.")))
+                  embed=ui.embed("📖 Recipes", ui.lines(rows, 4096, "No recipes yet. Try **📖 Recipes** in the groceries room.")))
 
     @meal.command(name="recipe_remove", description="Delete a recipe")
     @app_commands.autocomplete(recipe=recipe_choices)

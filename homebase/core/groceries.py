@@ -28,10 +28,14 @@ def parse(text: str) -> list[tuple[str, str]]:
 
 
 def add(conn, text: str, user_id: int, now: datetime) -> dict[str, list[str]]:
-    """Returns the names put on the list ("added") and those that were already waiting ("already")."""
     wanted = parse(text)
     if not wanted:
         raise UserError("Tell me what to add, like: milk, 2 avocados, eggs x12.")
+    return add_items(conn, wanted, user_id, now)
+
+
+def add_items(conn, wanted: list[tuple[str, str]], user_id: int, now: datetime) -> dict[str, list[str]]:
+    """Returns the names put on the list ("added") and those that were already waiting ("already")."""
     result = {"added": [], "already": []}
     with db.tx(conn):
         for name, qty in wanted:

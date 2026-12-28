@@ -19,13 +19,14 @@ def _label(item) -> str:
 
 
 def list_view(conn) -> discord.ui.LayoutView:
-    """The whole room as one message. At its fullest it is 32 of the 40 components Discord allows."""
+    """The whole room as one message. At its fullest it is 33 of the 40 components Discord allows."""
     items = groceries.items(conn)
     pages = max(1, (len(items) + PAGE_SIZE - 1) // PAGE_SIZE)
     page = min(int(db.get_setting(conn, PAGE_KEY, "0")), pages - 1)
     shown = [ItemButton(i["id"], not i["checked"], _label(i), bool(i["checked"]))
              for i in items[page * PAGE_SIZE:(page + 1) * PAGE_SIZE]]
-    tools = [AddButton()]
+    from .recipes import RecipesButton
+    tools = [AddButton(), RecipesButton()]
     if pages > 1:
         tools += [PageButton("prev", (page - 1) % pages), PageButton("next", (page + 1) % pages)]
     if any(i["checked"] for i in items):

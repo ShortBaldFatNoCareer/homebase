@@ -48,6 +48,7 @@ tap **➕ Add** to put something in, and **☰ More** for the rest. The commands
 | Finish a chore | tap it in #✅・today, or `/chore done`. Can't choose? **🎲 Pick for me** |
 | Say thank you | **💛 Thanks** under the list of what got done, in #💬・chat |
 | Plan and cook | **🍽️ Plan dinner** then **🍳 Cooked**, or `/meal plan`, `/meal cooked`, `/meal shop` |
+| Recipes | **📖 Recipes** in #🛒・groceries or under **🍎 Food**: save one, plan it, put what it needs on the list, or write down that you had some |
 | Shopping | tap items in #🛒・groceries, or `/grocery add milk, eggs, 2 bread` |
 | Workouts | **💪 Workout** in #✅・today or #💪・workouts-and-food, or `/fit log`. Pick or write a plan with **📝 My plan**, and it shows what's next |
 | Food and water | **🍎 Food** in #💪・workouts-and-food. For calories, protein, carbs and fat, turn them on under **👀 What I share**: Wilson looks a food up by name, or you type the label |
